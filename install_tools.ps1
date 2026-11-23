@@ -1,6 +1,6 @@
 # ==========================================================
 #  Root-Me tools: install (skips what is already installed)
-#  + one folder per category with shortcuts
+#  + one folder per category with subfolders & shortcuts
 #
 #  Run from a PowerShell window:
 #    Set-ExecutionPolicy -Scope Process Bypass -Force
@@ -10,8 +10,10 @@
 #  already installed is detected and skipped.
 # ==========================================================
 
-# Options: change to $true if you want it (SageMath is very heavy, ~2 GB)
-$InstallSage = $false
+# Options: change to $true if you want them (heavy or specialized)
+$InstallSage     = $false   # SageMath in Kali (~2 GB, advanced crypto)
+$InstallAI       = $false   # PyTorch CPU + Transformers (~1.5 GB, AI/Vision challenges)
+$InstallHardware = $false   # Arduino IDE (ESP32 / Arduino / I2C challenges)
 
 # Repair a broken PATH (system folders missing) for this session
 foreach ($p in "$env:windir", "$env:windir\System32", "$env:windir\System32\Wbem", "$env:windir\System32\WindowsPowerShell\v1.0") {
@@ -195,6 +197,9 @@ try {
         @{ Nom = "x64dbg";        Ids = @("x64dbg.x64dbg");                    Cmd = "" },
         @{ Nom = "VirtualBox";    Ids = @("Oracle.VirtualBox");                Cmd = "" }
     )
+    if ($InstallHardware) {
+        $apps += @{ Nom = "Arduino IDE"; Ids = @("ArduinoSA.IDE.stable"); Cmd = "" }
+    }
     foreach ($a in $apps) {
         $present = $false
         if ($a.Cmd -and (Get-Command $a.Cmd -ErrorAction SilentlyContinue)) { $present = $true }
@@ -236,7 +241,7 @@ try {
 #!/bin/bash
 export DEBIAN_FRONTEND=noninteractive
 FAIL=0
-PKGS="git curl wget file xxd python3-pip python3-venv build-essential ruby-dev steghide binwalk foremost libimage-exiftool-perl gobuster ffuf john hashcat gdb ltrace strace netcat-traditional exploitdb metasploit-framework sqlmap radare2 python3-pwntools python3-scapy wordlists seclists jadx apktool aapt__SAGE__"
+PKGS="git curl wget file xxd unzip python3-pip python3-venv build-essential ruby-dev steghide binwalk foremost libimage-exiftool-perl pngcheck poppler-utils sqlite3 upx-ucl gobuster ffuf john hashcat gdb ltrace strace netcat-traditional exploitdb metasploit-framework sqlmap radare2 python3-pwntools python3-scapy wordlists seclists jadx apktool aapt tshark ffmpeg can-utils php-cli binutils-avr__SAGE__"
 
 # apt: install only the packages that are missing, one by one so a single failure does not block the rest
 MISSING=""
@@ -296,7 +301,12 @@ exit $FAIL
             if ($d -and (Test-Path $d) -and (($env:Path -split ";") -notcontains $d)) { $env:Path = "$env:Path;$d" }
         }
         $installed = (& $pyExe -m pip list --format=freeze 2>$null) -replace "==.*", ""
-        foreach ($p in "requests","pwntools","beautifulsoup4","scapy","sqlmap","pycryptodome","sympy","pillow") {
+        $pipPkgs = @(
+            "requests","pwntools","beautifulsoup4","scapy","sqlmap",
+            "pycryptodome","sympy","gmpy2","z3-solver",
+            "pillow","numpy","python-evtx","pyserial","plotly","bleak"
+        )
+        foreach ($p in $pipPkgs) {
             $already = $installed -contains $p
             # pwntools may be installed elsewhere (another Python): the "pwn" command or "import pwn" is enough
             if ($p -eq "pwntools" -and -not $already) {
@@ -310,6 +320,21 @@ exit $FAIL
                 if ($LASTEXITCODE -eq 0) { $ok += "pip $p" }
                 elseif ($p -eq "pwntools") { $echec += "pip pwntools (its unicorn dependency cannot be built on this Python version: use pwntools in Kali, it is installed there)" }
                 else { $echec += "pip $p" }
+            }
+        }
+        if ($InstallAI) {
+            foreach ($p in "torch","transformers") {
+                if ($installed -contains $p) {
+                    Write-Host "[already installed] pip $p" -ForegroundColor Yellow; $deja += "pip $p"
+                } else {
+                    Write-Host "[pip AI] $p..." -ForegroundColor Cyan
+                    if ($p -eq "torch") {
+                        & $pyExe -m pip install --disable-pip-version-check --no-warn-script-location --extra-index-url https://download.pytorch.org/whl/cpu torch
+                    } else {
+                        & $pyExe -m pip install --disable-pip-version-check --no-warn-script-location $p
+                    }
+                    if ($LASTEXITCODE -eq 0) { $ok += "pip $p" } else { $echec += "pip $p" }
+                }
             }
         }
     } else { $echec += "pip (python not found, restart then run again)" }
@@ -350,9 +375,11 @@ exit $FAIL
     # ---------- 5b. CyberChef (offline copy, one HTML file, opens in the browser) ----------
     Install-GitHubZip "CyberChef" "gchq/CyberChef" "CyberChef_*.zip" "$Tools\CyberChef" "CyberChef_*.html"
 
-    # ---------- 6. Ghidra, Cutter, Autopsy (GitHub releases) ----------
+    # ---------- 6. Ghidra, Cutter, GDRE Tools, dnSpyEx, Autopsy (GitHub releases) ----------
     Install-GitHubZip "Ghidra" "NationalSecurityAgency/ghidra" "*.zip" "$Tools\Ghidra" "ghidraRun.bat"
     Install-GitHubZip "Cutter" "rizinorg/cutter" "*Windows*x86_64*.zip" "$Tools\Cutter" "cutter.exe"
+    Install-GitHubZip "GDRE Tools" "GDRETools/gdsdecomp" "*windows*.zip" "$Tools\GDRE_Tools" "gdre_tools.exe"
+    Install-GitHubZip "dnSpyEx" "dnSpyEx/dnSpy" "*win64*.zip" "$Tools\dnSpyEx" "dnSpy.exe"
 
     $autopsyWhere = $null
     if (Test-Uninstall "Autopsy*") { $autopsyWhere = "Windows installed apps list" }
@@ -447,30 +474,30 @@ if pkt.haslayer("Raw"):
     print("========== Payload as text ==========")
     print(pkt["Raw"].load.decode(errors="replace"))
 '@
-    # Written without a BOM and with LF-only line endings: a BOM at the start of a shebang
-    # line makes bash try to execute "#!/bin/bash" as a literal command instead of treating
-    # it as a comment, and breaks some interpreters' first-line parsing too.
     [IO.File]::WriteAllText("$Tools\hexframe.py", ($hexframePy -replace "`r`n", "`n"))
 
     # All-in-one, step-by-step APK/XAPK recon: unzips xapk if needed, dumps the manifest,
     # decompiles with jadx, and tells you exactly where everything landed and what to do next.
-    # Used by the "Android - Full Recon (guided)" shortcut below.
     $androidReconSh = @'
 #!/bin/bash
-# Guided, in-order recon of an .apk or .xapk file. Run it, type the file name
-# (it must be in this Workspace folder), and it does everything in the right order.
+# Guided, in-order recon of an .apk or .xapk file. Accepts an optional filename argument ($1).
 set -uo pipefail
 echo "=================================================================="
 echo " Android recon - guided, step by step"
 echo "=================================================================="
 echo
-echo "Files currently in this folder:"
-ls -1 -- *.apk *.xapk 2>/dev/null
-echo
-read -rp "Type the .apk or .xapk file name to analyze: " INPUT
-if [ ! -f "$INPUT" ]; then
-    echo "File not found: $INPUT (it must be in this Workspace folder, drop it there first)"
-    exit 1
+if [ -n "${1:-}" ] && [ -f "$1" ]; then
+    INPUT="$1"
+    echo "Target APK/XAPK: $INPUT"
+else
+    echo "Files currently in this folder:"
+    ls -1 -- *.apk *.xapk 2>/dev/null
+    echo
+    read -rp "Type the .apk or .xapk file name to analyze: " INPUT
+    if [ ! -f "$INPUT" ]; then
+        echo "File not found: $INPUT (it must be in this Workspace folder, drop it there first)"
+        exit 1
+    fi
 fi
 
 ORIGINAL_DIR="$(pwd)"
@@ -478,9 +505,6 @@ BASENAME="$(basename "$INPUT")"
 NAME="${BASENAME%.*}"
 APK="$INPUT"
 
-# Windows drives mounted in WSL (/mnt/c/...) use the 9p protocol, which some Java tools
-# (jadx in particular) cannot reliably create nested directories on. Do all the real work
-# on Kali's own native filesystem instead, then copy the results back to Workspace at the end.
 WORKDIR="$HOME/.rootme-android-work/$NAME"
 rm -rf "$WORKDIR"
 mkdir -p "$WORKDIR"
@@ -489,7 +513,6 @@ cd "$WORKDIR" || exit 1
 INPUT="$BASENAME"
 APK="$INPUT"
 
-# Step 0: if it's an XAPK (a zip with the real apk inside), unzip it and find the base apk
 if [[ "$INPUT" == *.xapk ]]; then
     echo
     echo "---------------------------------------------------------------"
@@ -508,11 +531,8 @@ if [[ "$INPUT" == *.xapk ]]; then
     echo "    (the other config.*.apk files are just language/CPU splits, usually no code of interest)"
 fi
 
-# jadx's own wrapper script changes directory internally before running, which breaks a
-# relative path - always use an absolute path for every tool from here on.
 APK="$(realpath "$APK")"
 
-# Step 1: aapt - quick identity card of the app (permissions, exported components)
 echo
 echo "---------------------------------------------------------------"
 echo "STEP 1: aapt - manifest summary (permissions, exported components)"
@@ -530,7 +550,6 @@ if ! grep -qi "exported" "${NAME}_aapt.txt"; then
     echo "   AndroidManifest.xml from apktool in step 3 if you need the exported= flags precisely)"
 fi
 
-# Step 2: jadx - decompile to readable Java (the main step, read this first)
 echo
 echo "---------------------------------------------------------------"
 echo "STEP 2: jadx - decompiling to readable Java (this is the main step)"
@@ -546,7 +565,6 @@ else
     echo "obfuscated or packed apps. Move on to apktool (step 3) for the smali instead."
 fi
 
-# Step 3: apktool - smali + raw resources, as a fallback / for patching
 echo
 echo "---------------------------------------------------------------"
 echo "STEP 3: apktool - smali + raw resources (fallback, or to patch and rebuild)"
@@ -564,13 +582,11 @@ else
     echo "apktool failed (see ${NAME}_apktool.log)"
 fi
 
-# Copy everything back next to the original file in Workspace, so you can see/open it
-# from Windows too, then clean up the native-filesystem working copy.
 RESULT_DIR="${ORIGINAL_DIR}/${NAME}_results"
 rm -rf "$RESULT_DIR"
 mkdir -p "$RESULT_DIR"
 cp -r "$WORKDIR"/* "$RESULT_DIR/" 2>/dev/null
-rm -f "$RESULT_DIR/$BASENAME"   # no need to duplicate the original apk/xapk
+rm -f "$RESULT_DIR/$BASENAME"
 cd "$ORIGINAL_DIR" || exit 1
 rm -rf "$WORKDIR"
 
@@ -584,8 +600,533 @@ echo "   3. ${NAME}_results/${NAME}_apktool/AndroidManifest.xml  - only if you n
 echo "   4. ${NAME}_results/${NAME}_apktool/smali*/               - only if jadx's Java was broken/unreadable"
 echo "=================================================================="
 '@
-    # Same no-BOM / LF-only fix as hexframe.py above.
     [IO.File]::WriteAllText("$Tools\android_recon.sh", ($androidReconSh -replace "`r`n", "`n"))
+
+    # Ultra-simple, beginner-first auto-triage & 1-click launcher
+    $autoReconSh = @'
+#!/bin/bash
+set -u
+
+RED='\033[1;31m'
+GREEN='\033[1;32m'
+YELLOW='\033[1;33m'
+CYAN='\033[1;36m'
+BOLD='\033[1m'
+DIM='\033[2m'
+NC='\033[0m'
+
+PS_EXE="/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+EXPLORER_EXE="/mnt/c/Windows/explorer.exe"
+CLIP_EXE="/mnt/c/Windows/System32/clip.exe"
+
+find_win_exe() {
+    for p in "$@"; do
+        if [ -f "$p" ]; then
+            echo "$p"
+            return 0
+        fi
+    done
+    return 1
+}
+
+ps_run() {
+    local script="$1"
+    local enc
+    enc=$(printf '%s' "$script" | iconv -f UTF-8 -t UTF-16LE | base64 -w 0)
+    "$PS_EXE" -NoProfile -NonInteractive -EncodedCommand "$enc"
+}
+
+win_start() {
+    local target="$1"
+    local esc="${target//\'/\'\'}"
+    ps_run "Start-Process -FilePath '$esc'"
+}
+
+select_in_explorer() {
+    local target="$1"
+    local win_path esc
+    win_path=$(wslpath -aw "$target")
+    esc="${win_path//\'/\'\'}"
+    ps_run "Start-Process -FilePath 'explorer.exe' -ArgumentList '/select,\"$esc\"'" >/dev/null 2>&1 || true
+}
+
+open_folder_explorer() {
+    local target="$1"
+    local win_path
+    win_path=$(wslpath -aw "$target")
+    "$EXPLORER_EXE" "$win_path" >/dev/null 2>&1 &
+}
+
+open_cat_folder() {
+    local pattern="$1"
+    local target win_target
+    target=$(find ../Categories -maxdepth 2 -type d -path "../Categories/$pattern" 2>/dev/null | head -n 1)
+    if [ -n "$target" ]; then
+        win_target=$(wslpath -aw "$target")
+        "$EXPLORER_EXE" "$win_target" >/dev/null 2>&1 &
+        printf "  %bDossier ouvert :%b %s\n" "$GREEN" "$NC" "$win_target"
+    fi
+}
+
+launch_win_app() {
+    local app_exe="$1"
+    local target_file="$2"
+    local extra_arg="${3:-}"
+    if [ -n "$app_exe" ] && [ -f "$app_exe" ]; then
+        local win_exe win_file exe_esc file_esc arg_str
+        win_exe=$(wslpath -aw "$app_exe")
+        win_file=$(wslpath -aw "$target_file")
+        exe_esc="${win_exe//\'/\'\'}"
+        file_esc="${win_file//\'/\'\'}"
+        if [ -n "$extra_arg" ]; then
+            arg_str="$extra_arg \"$file_esc\""
+        else
+            arg_str="\"$file_esc\""
+        fi
+        if ps_run "Start-Process -FilePath '$exe_esc' -ArgumentList '$arg_str'"; then
+            printf "  %bOuvert dans %s :%b %s\n" "$GREEN" "$(basename "$app_exe")" "$NC" "$target_file"
+            return 0
+        fi
+    fi
+    printf "  %bLogiciel introuvable automatiquement - ouvre-le depuis le dossier Categories.%b\n" "$YELLOW" "$NC"
+    return 1
+}
+
+launch_vscode() {
+    local target="$1"
+    if command -v code >/dev/null 2>&1; then
+        code "$target" >/dev/null 2>&1 &
+        printf "  %bOuvert dans VS Code :%b %s\n" "$GREEN" "$NC" "$target"
+        return 0
+    fi
+    local win_code=""
+    win_code=$(find_win_exe "/mnt/c/Program Files/Microsoft VS Code/Code.exe" /mnt/c/Users/*/AppData/Local/Programs/"Microsoft VS Code"/Code.exe || true)
+    if [ -n "$win_code" ]; then
+        launch_win_app "$win_code" "$target"
+    else
+        open_folder_explorer "$target"
+    fi
+}
+
+launch_ghidra() {
+    local ghidra_bin
+    ghidra_bin=$(find ../Tools/Ghidra -name 'ghidraRun.bat' 2>/dev/null | head -n 1)
+    if [ -z "$ghidra_bin" ]; then
+        printf "  %bGhidra introuvable - ouvre-le depuis le dossier Categories.%b\n" "$YELLOW" "$NC"
+        return 1
+    fi
+    local g_win d_win g_esc d_esc ps_cmd
+    g_win=$(wslpath -aw "$ghidra_bin")
+    d_win=$(wslpath -aw "$(dirname "$ghidra_bin")")
+    g_esc="${g_win//\'/\'\'}"
+    d_esc="${d_win//\'/\'\'}"
+    ps_cmd='$env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User"); '
+    ps_cmd+='$j = Get-ChildItem "C:\Program Files\Microsoft\jdk*","C:\Program Files\Eclipse Adoptium\*","C:\Program Files\Java\*" -Directory -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName; '
+    ps_cmd+='if ($j) { $env:JAVA_HOME = $j; $env:Path = "$j\bin;" + $env:Path }; '
+    ps_cmd+="Start-Process -FilePath '$g_esc' -WorkingDirectory '$d_esc'"
+    if ps_run "$ps_cmd"; then
+        printf "  %bGhidra lance%b (patiente 5-10 sec). Importe : %s\n" "$GREEN" "$NC" "$INPUT"
+    else
+        printf "  %bImpossible de lancer Ghidra automatiquement - lance-le depuis le dossier ouvert.%b\n" "$YELLOW" "$NC"
+    fi
+}
+
+launch_cyberchef() {
+    local cc_html
+    cc_html=$(find ../Tools/CyberChef -name 'CyberChef_*.html' 2>/dev/null | head -n 1)
+    if [ -n "$cc_html" ]; then
+        win_start "$(wslpath -aw "$cc_html")" && printf "  %bCyberChef ouvert dans le navigateur.%b\n" "$GREEN" "$NC"
+    else
+        win_start "https://gchq.github.io/CyberChef/" && printf "  %bCyberChef (en ligne) ouvert dans le navigateur.%b\n" "$GREEN" "$NC"
+    fi
+}
+
+show_details() {
+    echo
+    echo -e "${CYAN}--- DETAILS TECHNIQUES : $INPUT ---${NC}"
+    echo -e "${BOLD}Format exact :${NC} $FTYPE"
+    echo
+    echo -e "${BOLD}ExifTool :${NC}"
+    exiftool "$INPUT" 2>/dev/null | grep -vE "^(ExifTool Version|File Permissions|Directory|File Modification|File Access|File Inode)" | head -n 20
+    echo
+    if [ "$FSIZE" -le 20971520 ]; then
+        echo -e "${BOLD}Binwalk :${NC}"
+        timeout 8s binwalk "$INPUT" 2>/dev/null | head -n 20 || true
+        echo
+    fi
+    if [[ "$CAT" == "PCAP" || "$CAT" == "BLUETOOTH" ]]; then
+        echo -e "${BOLD}Protocoles reseau (tshark) :${NC}"
+        tshark -r "$INPUT" -q -z io,phs 2>/dev/null | head -n 25 || true
+    elif [[ "$CAT" == "ELF" ]]; then
+        echo -e "${BOLD}Protections ELF (checksec) :${NC}"
+        pwn checksec --file="$INPUT" 2>&1 || true
+    fi
+    echo
+    open_cat_folder "$CAT_FOLDER"
+}
+
+while true; do
+    echo -e "${CYAN}==================================================================${NC}"
+    echo -e "${BOLD}  AUTO-RECON - Choisis un fichier, je t'ouvre le bon outil${NC}"
+    echo -e "${CYAN}==================================================================${NC}"
+    echo
+
+    mapfile -t FILES < <(find . -maxdepth 3 -type f ! -name ".*" | sed 's|^\./||' | sort)
+
+    if [ ${#FILES[@]} -eq 0 ]; then
+        echo -e "${YELLOW}Aucun fichier dans Workspace. Glisse ton fichier de challenge dedans d'abord.${NC}"
+    else
+        for i in "${!FILES[@]}"; do
+            printf "  ${CYAN}[%d]${NC} %s\n" "$((i+1))" "${FILES[$i]}"
+        done
+    fi
+    echo
+    read -e -rp "Numero ou nom du fichier (Tab = auto-completer, 'q' = terminal) : " CHOICE
+    CHOICE="${CHOICE%\"}"
+    CHOICE="${CHOICE#\"}"
+    CHOICE="${CHOICE%\'}"
+    CHOICE="${CHOICE#\'}"
+
+    if [[ -z "$CHOICE" ]]; then
+        continue
+    fi
+    if [[ "$CHOICE" == "q" || "$CHOICE" == "Q" ]]; then
+        break
+    fi
+
+    if [[ "$CHOICE" =~ ^[0-9]+$ ]] && [ "$CHOICE" -ge 1 ] && [ "$CHOICE" -le "${#FILES[@]}" ]; then
+        INPUT="${FILES[$((CHOICE-1))]}"
+    elif [ -f "$CHOICE" ]; then
+        INPUT="$CHOICE"
+    else
+        echo -e "${RED}Fichier introuvable : $CHOICE${NC}"
+        echo
+        continue
+    fi
+
+    FSIZE=$(stat -c%s "$INPUT" 2>/dev/null || echo 0)
+    FSIZE_KB=$((FSIZE / 1024))
+    FSIZE_MB=$((FSIZE / 1048576))
+    if [ "$FSIZE_MB" -gt 0 ]; then
+        SIZE_LABEL="${FSIZE_MB} Mo"
+    else
+        SIZE_LABEL="${FSIZE_KB} Ko"
+    fi
+    BASE_NAME="$(basename "${INPUT%.*}")"
+
+    # --- Silent fast detection ---
+    FTYPE=$(file -b "$INPUT")
+    FTYPE_LOW=$(echo "$FTYPE" | tr '[:upper:]' '[:lower:]')
+    EXT_LOW=$(echo "${INPUT##*.}" | tr '[:upper:]' '[:lower:]')
+
+    CAT="UNKNOWN"
+    TYPE_FR="Fichier inconnu / brut"
+    ACTION_DESC="Chercher des fichiers caches (binwalk) + ouvrir le dossier Forensic"
+    GUIDE_TIP="Verifie le debut du fichier dans HxD si rien ne sort."
+    CAT_FOLDER="08-Forensic*/1-Files-and-Carving"
+
+    if [[ "$EXT_LOW" == "apk" || "$EXT_LOW" == "xapk" || "$FTYPE_LOW" == *"android package"* ]]; then
+        CAT="APK"
+        TYPE_FR="Application Android (APK)"
+        ACTION_DESC="Decompiler l'application + ouvrir le code Java dans VS Code"
+        GUIDE_TIP="Dans VS Code : Ctrl+Shift+F et cherche 'CYBN', 'flag', 'pass' ou 'secret'."
+        CAT_FOLDER="12-Other*"
+    elif [[ "$FTYPE_LOW" == *pe32* || "$FTYPE_LOW" == *ms-dos* || "$FTYPE_LOW" == *elf* ]]; then
+        if grep -qia -m 1 "godotengine\.org\|GDPC" "$INPUT" 2>/dev/null; then
+            CAT="GODOT"
+            TYPE_FR="Jeu Godot"
+            ACTION_DESC="Extraire tout le jeu (GDRE Tools) + ouvrir les scripts dans VS Code"
+            GUIDE_TIP="Dans VS Code : Ctrl+Shift+F et cherche 'CYBN', 'flag' ou regarde les fichiers .gd."
+            CAT_FOLDER="09-Cracking*/4-Game-Hacking"
+        elif [[ "$FTYPE_LOW" == *mono* || "$FTYPE_LOW" == *.net* ]] || grep -qia -m 1 "UnityEngine\|mscoree\.dll" "$INPUT" 2>/dev/null; then
+            CAT="UNITY"
+            TYPE_FR="Jeu Unity / programme .NET (C#)"
+            ACTION_DESC="Ouvrir directement le fichier dans dnSpyEx"
+            GUIDE_TIP="Dans dnSpyEx : Ctrl+Shift+K et cherche 'flag', 'pass' ou 'Assembly-CSharp'."
+            CAT_FOLDER="09-Cracking*/4-Game-Hacking"
+        elif grep -qia -m 1 "UPX!" "$INPUT" 2>/dev/null; then
+            CAT="UPX"
+            TYPE_FR="Programme compresse (UPX)"
+            ACTION_DESC="Decompresser automatiquement (upx -d) puis re-analyser le fichier"
+            GUIDE_TIP="Une fois decompresse, relance Auto-Recon sur ${BASE_NAME}_unpacked."
+            CAT_FOLDER="09-Cracking*/1-Decompilers-All-OS"
+        elif grep -qia -m 1 "pyi-runtime-tmpdir\|PYZ-00\.pyz\|MEI01" "$INPUT" 2>/dev/null; then
+            CAT="PYINSTALLER"
+            TYPE_FR="Script Python compile (PyInstaller)"
+            ACTION_DESC="Afficher les scripts Python detectes + ouvrir le dossier Cracking"
+            GUIDE_TIP="Il faut extraire les fichiers .pyc avec pyinstxtractor."
+            CAT_FOLDER="09-Cracking*/1-Decompilers-All-OS"
+        elif [[ "$FTYPE_LOW" == *elf* ]]; then
+            CAT="ELF"
+            TYPE_FR="Programme Linux (ELF)"
+            ACTION_DESC="Ouvrir Ghidra pour lire le code source (ou 'd' pour details)"
+            GUIDE_TIP="Dans Ghidra : File -> Import File -> Double-clic -> Analyze -> fonction main()."
+            CAT_FOLDER="09-Cracking*/2-Linux-Binaries"
+        else
+            CAT="WIN_NATIVE"
+            TYPE_FR="Programme Windows (C/C++)"
+            ACTION_DESC="Ouvrir Ghidra pour decompiler le programme"
+            GUIDE_TIP="Dans Ghidra : File -> Import File -> Double-clic -> Analyze -> Search -> For Strings."
+            CAT_FOLDER="09-Cracking*/1-Decompilers-All-OS"
+        fi
+    elif [[ "$FTYPE_LOW" == *pcap* || "$FTYPE_LOW" == *tcpdump* || "$FTYPE_LOW" == *wireshark* ]] || ([[ "$EXT_LOW" == "pcap" || "$EXT_LOW" == "pcapng" || "$EXT_LOW" == "cap" ]] && tshark -r "$INPUT" -c 1 >/dev/null 2>&1); then
+        CAT="PCAP"
+        TYPE_FR="Capture reseau (PCAP)"
+        ACTION_DESC="Ouvrir directement dans Wireshark"
+        GUIDE_TIP="Dans Wireshark : Ctrl+F (String) sur 'CYBN'/'FLAG', ou clic droit -> Follow -> TCP Stream."
+        CAT_FOLDER="04-Network*/1-Analyze-PCAP"
+    elif [[ "$FTYPE_LOW" == *btsnoop* || "$EXT_LOW" == "cfa" ]]; then
+        CAT="BLUETOOTH"
+        TYPE_FR="Capture Bluetooth"
+        ACTION_DESC="Ouvrir directement dans Wireshark"
+        GUIDE_TIP="Dans Wireshark : Statistics -> Protocol Hierarchy (si audio bta2dp, voir 08-Forensic/3-Audio)."
+        CAT_FOLDER="08-Forensic*/3-Audio-and-Bluetooth"
+    elif [[ "$FTYPE_LOW" == *png* || "$FTYPE_LOW" == *bmp* ]]; then
+        CAT="PNG_BMP"
+        TYPE_FR="Image PNG / BMP"
+        ACTION_DESC="Ouvrir AperiSolve + selectionner l'image (tu n'as qu'a la glisser dedans)"
+        GUIDE_TIP="Sur AperiSolve : regarde surtout 'Decompose' (plans de bits) et 'zsteg'."
+        CAT_FOLDER="01-Steganography*/1-Images"
+    elif [[ "$FTYPE_LOW" == *jpeg* ]]; then
+        CAT="JPEG"
+        TYPE_FR="Image JPEG"
+        ACTION_DESC="Ouvrir AperiSolve + selectionner l'image (tu n'as qu'a la glisser dedans)"
+        GUIDE_TIP="Sur AperiSolve : verifie 'Steghide', 'ExifTool' et 'Binwalk'."
+        CAT_FOLDER="01-Steganography*/1-Images"
+    elif [[ "$FTYPE_LOW" == *wave* || "$FTYPE_LOW" == *audio* || "$FTYPE_LOW" == *mp3* || "$FTYPE_LOW" == *flac* || "$FTYPE_LOW" == *ogg* ]]; then
+        CAT="AUDIO"
+        TYPE_FR="Fichier Audio"
+        ACTION_DESC="Ouvrir directement dans Audacity"
+        GUIDE_TIP="Dans Audacity : clique sur le nom de la piste a gauche -> Spectrogramme."
+        CAT_FOLDER="01-Steganography*/2-Audio"
+    elif [[ "$FTYPE_LOW" == *pdf* || "$EXT_LOW" == "pdf" ]]; then
+        CAT="PDF"
+        TYPE_FR="Document PDF"
+        ACTION_DESC="Extraire tout le texte cache + les images et ouvrir dans VS Code"
+        GUIDE_TIP="Cherche du texte blanc sur fond blanc ou une image cachee dans le dossier extrait."
+        CAT_FOLDER="08-Forensic*/1-Files-and-Carving"
+    elif [[ "$FTYPE_LOW" == *sqlite* || "$EXT_LOW" == "sqlite" || "$EXT_LOW" == "sqlite3" || "$EXT_LOW" == "db" ]]; then
+        CAT="SQLITE"
+        TYPE_FR="Base de donnees SQLite"
+        ACTION_DESC="Exporter toute la base en texte (.sql) et l'ouvrir dans VS Code"
+        GUIDE_TIP="Dans VS Code : fais Ctrl+F pour chercher 'flag', 'admin' ou 'password'."
+        CAT_FOLDER="08-Forensic*/1-Files-and-Carving"
+    elif [[ "$FTYPE_LOW" == *zip* || "$FTYPE_LOW" == *word* || "$FTYPE_LOW" == *excel* || "$FTYPE_LOW" == *powerpoint* || "$EXT_LOW" == "docx" || "$EXT_LOW" == "xlsx" || "$EXT_LOW" == "pptx" ]]; then
+        CAT="ARCHIVE"
+        TYPE_FR="Archive ZIP / Document Office"
+        ACTION_DESC="Decompresser automatiquement + chercher le flag + ouvrir le dossier"
+        GUIDE_TIP="Les .docx/.xlsx sont des ZIP : un flag peut etre dans les fichiers XML ou media."
+        CAT_FOLDER="00-Prerequisites*"
+    elif [[ "$FTYPE_LOW" == *evtx* || "$EXT_LOW" == "evtx" ]]; then
+        CAT="EVTX"
+        TYPE_FR="Journal d'evenements Windows (EVTX)"
+        ACTION_DESC="Extraire les commandes PowerShell/cmd/flags dans un .txt et ouvrir VS Code"
+        GUIDE_TIP="Cherche les commandes executees, les connexions admin ou du Base64."
+        CAT_FOLDER="08-Forensic*/1-Files-and-Carving"
+    elif [[ "$FTYPE_LOW" == *text* || "$FTYPE_LOW" == *ascii* || "$FTYPE_LOW" == *utf-* || "$FTYPE_LOW" == *unicode* ]]; then
+        if [[ "$EXT_LOW" == "py" || "$EXT_LOW" == "js" || "$EXT_LOW" == "c" || "$EXT_LOW" == "cpp" || "$EXT_LOW" == "html" || "$EXT_LOW" == "php" || "$EXT_LOW" == "sh" || "$EXT_LOW" == "json" ]]; then
+            CAT="CODE"
+            TYPE_FR="Code source (.$EXT_LOW)"
+            ACTION_DESC="Ouvrir directement dans VS Code"
+            GUIDE_TIP="Lis le code ou fais Ctrl+F sur 'flag', 'pass', 'key'."
+            CAT_FOLDER="03-Programming*"
+        else
+            CAT="TEXT"
+            TYPE_FR="Fichier Texte / Message encode"
+            ACTION_DESC="Copier le contenu + ouvrir CyberChef (fais juste Ctrl+V dedans !)"
+            GUIDE_TIP="Dans CyberChef : fais Ctrl+V dans 'Input', puis glisse 'Magic' dans 'Recipe'."
+            CAT_FOLDER="06-Cryptanalysis*/1-Encoding-and-Ciphers"
+        fi
+    fi
+
+    # --- Quick silent clue checks (only show if something real is found!) ---
+    FLAG_HITS=""
+    if [ "$FSIZE" -le 52428800 ]; then
+        FLAG_HITS=$(timeout 4s strings -n 6 "$INPUT" 2>/dev/null | grep -iE "CYBN\{|FLAG\{|CTF\{|RM\{" | head -n 5 || true)
+    fi
+
+    EXIF_CLUES=$(exiftool -s -Comment -UserComment -Description -ImageDescription -Artist -Author -Creator -Copyright -GPSPosition -Title -Subject -Warning "$INPUT" 2>/dev/null | head -n 6 || true)
+
+    ZSTEG_CLUES=""
+    if [[ "$CAT" == "PNG_BMP" ]]; then
+        ZSTEG_CLUES=$(timeout 6s zsteg "$INPUT" 2>/dev/null | grep -iE "text:|file:|CYBN|FLAG|CTF|zip|png" | head -n 5 || true)
+    fi
+
+    STEGHIDE_MSG=""
+    if [[ "$CAT" == "JPEG" ]]; then
+        if timeout 4s steghide info "$INPUT" -p "" 2>/dev/null | grep -qi "embedded file"; then
+            ABS_IN=$(realpath "$INPUT")
+            mkdir -p "${BASE_NAME}_steghide"
+            (cd "${BASE_NAME}_steghide" && steghide extract -sf "$ABS_IN" -p "" -f >/dev/null 2>&1) || true
+            STEGHIDE_MSG="Fichier cache extrait par steghide dans : Workspace/${BASE_NAME}_steghide/"
+        fi
+    fi
+
+    # --- Display clean, minimal card ---
+    echo
+    echo -e "${CYAN}------------------------------------------------------------------${NC}"
+    printf "  %bFichier :%b %s (%s)\n" "$BOLD" "$NC" "$INPUT" "$SIZE_LABEL"
+    printf "  %bDetecte :%b %b%s%b\n" "$BOLD" "$NC" "$GREEN" "$TYPE_FR" "$NC"
+    echo -e "${CYAN}------------------------------------------------------------------${NC}"
+
+    if [ -n "$FLAG_HITS" ]; then
+        echo -e "  ${GREEN}[!] FLAG DETECTE DIRECTEMENT :${NC}"
+        echo "$FLAG_HITS" | sed 's/^/      /'
+    fi
+    if [ -n "$EXIF_CLUES" ]; then
+        echo -e "  ${YELLOW}[!] Indice dans les metadonnees (ExifTool) :${NC}"
+        echo "$EXIF_CLUES" | sed 's/^/      /'
+    fi
+    if [ -n "$ZSTEG_CLUES" ]; then
+        echo -e "  ${GREEN}[!] Donnees cachees trouvees (zsteg) :${NC}"
+        echo "$ZSTEG_CLUES" | sed 's/^/      /'
+    fi
+    if [ -n "$STEGHIDE_MSG" ]; then
+        echo -e "  ${GREEN}[!] $STEGHIDE_MSG${NC}"
+    fi
+    if [[ "$CAT" == "TEXT" || "$CAT" == "CODE" ]]; then
+        echo -e "  ${DIM}Apercu :${NC}"
+        head -n 6 "$INPUT" | sed 's/^/    /'
+    fi
+
+    echo
+    printf "  %b-> Action auto :%b %s\n" "$GREEN" "$NC" "$ACTION_DESC"
+    printf "  %b-> Quoi faire  :%b %s\n" "$YELLOW" "$NC" "$GUIDE_TIP"
+    echo
+    read -rp "  [Entree] Lancer maintenant  |  [d] Details/Dossier  |  [n] Autre fichier : " ACT
+    echo
+
+    if [[ "$ACT" == "n" || "$ACT" == "N" ]]; then
+        continue
+    elif [[ "$ACT" == "q" || "$ACT" == "Q" ]]; then
+        break
+    elif [[ "$ACT" == "d" || "$ACT" == "D" ]]; then
+        show_details
+        read -rp "Appuie sur Entree pour continuer..." _
+        echo
+        continue
+    fi
+
+    # --- Execute the single smart action + always open the matching Categories folder ---
+    case "$CAT" in
+        APK)
+            bash ../Tools/android_recon.sh "$INPUT"
+            if [ -d "${BASE_NAME}_results/${BASE_NAME}_jadx/sources" ]; then
+                launch_vscode "${BASE_NAME}_results/${BASE_NAME}_jadx/sources"
+            elif [ -d "${BASE_NAME}_results" ]; then
+                launch_vscode "${BASE_NAME}_results"
+            fi
+            ;;
+        GODOT)
+            OUT_DIR="${BASE_NAME}_godot"
+            GDRE_BIN=$(find ../Tools/GDRE_Tools -name 'gdre_tools.exe' 2>/dev/null | head -n 1)
+            if [ -n "$GDRE_BIN" ]; then
+                echo -e "  ${CYAN}Extraction du jeu Godot en cours...${NC}"
+                "$GDRE_BIN" --headless --recover="$INPUT" --output="$OUT_DIR"
+                FLAGS_FOUND=$(grep -rnE "CYBN\{|FLAG\{|CTF\{|RM\{" "$OUT_DIR/" 2>/dev/null | head -n 10 || true)
+                if [ -n "$FLAGS_FOUND" ]; then
+                    echo -e "  ${GREEN}[!] FLAG TROUVE DANS LE JEU :${NC}"
+                    echo "$FLAGS_FOUND" | sed 's/^/      /'
+                fi
+                launch_vscode "$OUT_DIR"
+            fi
+            ;;
+        UNITY)
+            DNSPY_BIN=$(find ../Tools/dnSpyEx -name 'dnSpy.exe' 2>/dev/null | head -n 1)
+            launch_win_app "$DNSPY_BIN" "$INPUT" || true
+            ;;
+        UPX)
+            OUT_FILE="${BASE_NAME}_unpacked"
+            cp "$INPUT" "$OUT_FILE"
+            if upx -d "$OUT_FILE"; then
+                printf "  %bDecompresse :%b %s (choisis ce fichier au prochain tour !)\n" "$GREEN" "$NC" "$OUT_FILE"
+            else
+                echo -e "  ${RED}Echec UPX.${NC}"
+            fi
+            ;;
+        PYINSTALLER)
+            echo -e "  ${CYAN}Scripts .py detectes dans l'executable :${NC}"
+            strings -n 5 "$INPUT" 2>/dev/null | grep -iE "\.py$" | head -n 20 | sed 's/^/    /' || true
+            ;;
+        ELF|WIN_NATIVE)
+            launch_ghidra || true
+            ;;
+        PCAP|BLUETOOTH)
+            WS_BIN=$(find_win_exe "/mnt/c/Program Files/Wireshark/Wireshark.exe" "/mnt/c/Program Files (x86)/Wireshark/Wireshark.exe" || true)
+            launch_win_app "$WS_BIN" "$INPUT" "-r" || true
+            ;;
+        PNG_BMP|JPEG)
+            if [ -n "$STEGHIDE_MSG" ] && [ -d "${BASE_NAME}_steghide" ]; then
+                launch_vscode "${BASE_NAME}_steghide"
+            fi
+            win_start "https://www.aperisolve.com/"
+            select_in_explorer "$INPUT"
+            printf "  %bAperiSolve ouvert + fichier selectionne :%b glisse '%s' dans le navigateur !\n" "$GREEN" "$NC" "$INPUT"
+            ;;
+        AUDIO)
+            AUD_BIN=$(find_win_exe "/mnt/c/Program Files/Audacity/Audacity.exe" "/mnt/c/Program Files (x86)/Audacity/Audacity.exe" || true)
+            launch_win_app "$AUD_BIN" "$INPUT" || true
+            ;;
+        PDF)
+            OUT_DIR="${BASE_NAME}_pdf"
+            mkdir -p "$OUT_DIR"
+            pdftotext "$INPUT" "$OUT_DIR/texte.txt" 2>/dev/null || true
+            pdfimages -png "$INPUT" "$OUT_DIR/img" 2>/dev/null || true
+            FLAGS_FOUND=$(grep -iE "CYBN\{|FLAG\{|CTF\{|RM\{" "$OUT_DIR/texte.txt" 2>/dev/null | head -n 10 || true)
+            if [ -n "$FLAGS_FOUND" ]; then
+                echo -e "  ${GREEN}[!] FLAG TROUVE DANS LE TEXTE DU PDF :${NC}"
+                echo "$FLAGS_FOUND" | sed 's/^/      /'
+            fi
+            launch_vscode "$OUT_DIR"
+            ;;
+        SQLITE)
+            OUT_FILE="${BASE_NAME}_dump.sql"
+            sqlite3 "$INPUT" ".dump" > "$OUT_FILE" 2>/dev/null || true
+            launch_vscode "$OUT_FILE"
+            ;;
+        ARCHIVE)
+            OUT_DIR="${BASE_NAME}_extracted"
+            unzip -o -q "$INPUT" -d "$OUT_DIR"
+            FLAGS_FOUND=$(grep -rnE "CYBN\{|FLAG\{|CTF\{|RM\{" "$OUT_DIR/" 2>/dev/null | head -n 10 || true)
+            if [ -n "$FLAGS_FOUND" ]; then
+                echo -e "  ${GREEN}[!] FLAG TROUVE DANS L'ARCHIVE :${NC}"
+                echo "$FLAGS_FOUND" | sed 's/^/      /'
+            fi
+            launch_vscode "$OUT_DIR"
+            ;;
+        EVTX)
+            OUT_FILE="${BASE_NAME}_events.txt"
+            strings -el -n 6 "$INPUT" 2>/dev/null | grep -iE "CYBN\{|FLAG\{|CTF\{|powershell|cmd\.exe|password|admin|secret" > "$OUT_FILE" || true
+            launch_vscode "$OUT_FILE"
+            ;;
+        CODE)
+            launch_vscode "$INPUT"
+            ;;
+        TEXT)
+            if [ "$FSIZE" -le 65536 ] && [ -f "$CLIP_EXE" ]; then
+                "$CLIP_EXE" < "$INPUT" 2>/dev/null || true
+                echo -e "  ${GREEN}Contenu copie dans ton presse-papiers ! Fais Ctrl+V dans CyberChef.${NC}"
+            fi
+            launch_cyberchef
+            ;;
+        *)
+            echo -e "  ${CYAN}Extraction automatique (binwalk -e)...${NC}"
+            timeout 10s binwalk -e "$INPUT" 2>/dev/null | head -n 20 || true
+            ;;
+    esac
+
+    # Always open the matching Categories folder so all other tools for this category are 1 click away
+    open_cat_folder "$CAT_FOLDER"
+
+    echo
+    read -rp "Appuie sur Entree pour analyser un autre fichier ('q' pour le terminal) : " AGAIN
+    if [[ "$AGAIN" == "q" || "$AGAIN" == "Q" ]]; then
+        break
+    fi
+    echo
+done
+'@
+    [IO.File]::WriteAllText("$Tools\auto_recon.sh", ($autoReconSh -replace "`r`n", "`n"))
 
     $manquants = @()
     $ws = New-Object -ComObject WScript.Shell
@@ -594,9 +1135,6 @@ echo "=================================================================="
     $WorkWsl = "/mnt/" + $Work.Substring(0,1).ToLower() + $Work.Substring(2).Replace("\", "/")
     $ToolsWsl = "/mnt/" + $Tools.Substring(0,1).ToLower() + $Tools.Substring(2).Replace("\", "/")
 
-    # Helper for the "Scapy - Decode Hex Frame" shortcut: makes sure python3-scapy is installed
-    # in Kali (silently, as root via "wsl -u root" - this needs no Linux user password at all,
-    # since WSL lets Windows pick the Linux user directly) before running hexframe.py.
     if ($distro) {
         $decodeScript = @"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -691,8 +1229,7 @@ Write-Host ""
     function Add-Url($cat, $label, $url) {
         Set-Content -Path (Join-Path (Get-Cat $cat) "$label.url") -Value "[InternetShortcut]`r`nURL=$url" -Encoding ASCII
     }
-    # CyberChef: offline copy only. If the zip was not downloaded, a .txt with the
-    # GitHub releases link is created instead (no online fallback: see Install-GitHubZip above).
+    # CyberChef: offline copy only
     function Add-CyberChef($cat) {
         $html = Get-ChildItem "$Tools\CyberChef" -Recurse -Filter "CyberChef_*.html" -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($html) { New-Lnk (Join-Path (Get-Cat $cat) "CyberChef - Data Conversion.lnk") $html.FullName "" }
@@ -705,42 +1242,63 @@ Write-Host ""
         else { Add-Missing $cat "VS Code - Open Workspace" "https://code.visualstudio.com/" "" }
     }
 
+    # 00 - Prerequisites
     $c = "00-Prerequisites${sep}Prerequis"
-    Add-Dossier $c "Workspace - Challenge Files" $Work ""
+    Add-Wsl $c "0-Auto-Recon - Analyze Any File" "" "bash '$ToolsWsl/auto_recon.sh'"
+    Add-Dossier $c "1-Workspace - Challenge Files" $Work ""
+    Add-Wsl $c "2-Kali - Linux Terminal" "ls then cd to your files" ""
     Add-VSCode $c
-    Add-App $c "7-Zip - Archives" "7-Zip*" "7zFM.exe" "https://www.7-zip.org/" ""
+    Add-App $c "7-Zip - Archives and DOCX" "7-Zip*" "7zFM.exe" "https://www.7-zip.org/" ""
     Add-App $c "VirtualBox - Virtual Machine" "*VirtualBox*" "VirtualBox.exe" "https://www.virtualbox.org/wiki/Downloads" ""
-    Add-Wsl $c "Kali - Linux Terminal" "ls then cd to your files" ""
 
-    $c = "01-Steganography${sep}Steganographie"
+    # 01 - Steganography (sorted by file type)
+    $base = "01-Steganography${sep}Steganographie"
+    $c = "$base\1-Images"
     Add-Cmd $c "ExifTool - Read Metadata" "exiftool image.jpg" "function exiftool { & exiftool.exe -a -u -ee -api Geolocation -c '%.13f' `@args; & '$Tools\exifgeo.ps1' `@args }; Write-Host 'Shows the ExifTool place name, then the city found online from the GPS coordinates'; exiftool -ver"
     if (Test-Path "$Tools\stegsolve.jar") { Add-Cmd $c "Stegsolve - Color Planes" "open your image with File then Open" "java -jar '$Tools\stegsolve.jar'" }
     else { Add-Missing $c "Stegsolve - Color Planes" "http://www.caesum.com/handbook/Stegsolve.jar" "Save Stegsolve.jar as $Tools\stegsolve.jar (needs Java)." }
-    Add-Wsl $c "Steghide - Extract Hidden" "steghide extract -sf image.jpg" "steghide --version"
-    Add-Wsl $c "Zsteg - PNG LSB" "zsteg image.png" "zsteg --version"
-    Add-App $c "HxD - Hex Editor" "HxD*" "HxD*.exe" "https://mh-nexus.de/en/hxd/" "Check magic bytes (file headers) here."
+    Add-Url $c "AperiSolve - Bit Planes and All-in-One" "https://www.aperisolve.com/"
+    Add-Wsl $c "Zsteg - PNG and BMP LSB" "zsteg image.png" "zsteg --version"
+    Add-Wsl $c "Steghide - JPG Hidden Data" "steghide extract -sf image.jpg" "steghide --version"
+
+    $c = "$base\2-Audio"
     Add-App $c "Audacity - Audio Spectrogram" "*Audacity*" "Audacity.exe" "https://www.audacityteam.org/download/" "Track menu, then Spectrogram view."
 
+    $c = "$base\3-Raw-File"
+    Add-App $c "HxD - Hex Editor" "HxD*" "HxD*.exe" "https://mh-nexus.de/en/hxd/" "Check magic bytes (file headers) here."
+
+    # 02 - Web Client
     $c = "02-Web-Client"
     Add-Url $c "XSS Hunter - Blind XSS" "https://xsshunter.com/"
     Add-Dossier $c "BeEF - Browser Exploitation" "$Tools\BeEF" "https://github.com/beefproject/beef"
 
+    # 03 - Programming
     $c = "03-Programming${sep}Programmation"
     Add-VSCode $c
-    Add-Cmd $c "Pwntools - Network Scripting" "from pwn import * then remote(host, port)" "pwn version"
     Add-CyberChef $c
+    Add-Url $c "regex101 - Regex Debugger" "https://regex101.com/"
+    Add-Wsl $c "Pwntools - Network Scripting (Kali)" "from pwn import * then remote(host, port)" "pwn version"
 
-    $c = "04-Network${sep}Reseau"
+    # 04 - Network (sorted by use case)
+    $base = "04-Network${sep}Reseau"
+    $c = "$base\1-Analyze-PCAP"
     Add-App $c "Wireshark - Packet Analysis" "*Wireshark*" "Wireshark.exe" "https://www.wireshark.org/download.html" ""
-    Add-Cmd $c "Nmap - Port Scan" "nmap -sV -p- target" "nmap --version"
-    Add-Wsl $c "Netcat - TCP Connections" "nc host port" "nc -h 2>&1 | head -n 3"
-    Add-Cmd $c "Scapy - Packet Forging" "sniff(count=5) then packets.summary()" "scapy"
+    Add-Wsl $c "Tshark - Packet CLI" "tshark -r capture.pcap -Y dns -T fields -e dns.qry.name" "tshark --version | head -n 1"
     if ($distro) {
         New-Lnk (Join-Path (Get-Cat $c) "Scapy - Decode Hex Frame.lnk") $psExe "-NoExit -ExecutionPolicy Bypass -File `"$Tools\decode_hex_frame.ps1`""
     } else {
         Add-Missing $c "Scapy - Decode Hex Frame" "" "No WSL distro found: install Kali first, then run the script again."
     }
 
+    $c = "$base\2-Connect-and-Scan"
+    Add-Wsl $c "Netcat - TCP Connections" "nc host port" "nc -h 2>&1 | head -n 3"
+    Add-Cmd $c "Nmap - Port Scan" "nmap -sV -p- target" "nmap --version"
+    Add-Cmd $c "Scapy - Packet Forging" "sniff(count=5) then packets.summary()" "scapy"
+
+    $c = "$base\3-CAN-Bus"
+    Add-Wsl $c "CAN-Utils - Automotive CAN" "candump vcan0 / cansend vcan0 18EAFFFA#DAFE00" "candump -h 2>&1 | head -n 3"
+
+    # 05 - Web Server
     $c = "05-Web-Server${sep}Web-Serveur"
     Add-App $c "Burp - HTTP Proxy" "*Burp*" "BurpSuiteCommunity.exe" "https://portswigger.net/burp/communitydownload" ""
     Add-Wsl $c "Gobuster - Hidden Directories" "gobuster dir -u URL -w /usr/share/seclists/Discovery/Web-Content/common.txt" "gobuster version"
@@ -748,50 +1306,87 @@ Write-Host ""
     Add-Cmd $c "SQLmap - SQL Injection" "sqlmap -u http://target/page?id=1 --dbs" "sqlmap --version"
     Add-Dossier $c "Payloads - Payload Library" "$Tools\PayloadsAllTheThings" "https://github.com/swisskyrepo/PayloadsAllTheThings"
 
-    $c = "06-Cryptanalysis${sep}Cryptanalyse"
+    # 06 - Cryptanalysis (sorted by challenge type)
+    $base = "06-Cryptanalysis${sep}Cryptanalyse"
+    $c = "$base\1-Encoding-and-Ciphers"
     Add-CyberChef $c
     Add-Url $c "dCode - Classic Ciphers" "https://www.dcode.fr/"
-    Add-Dossier $c "RsaCtfTool - Break RSA" "$Tools\RsaCtfTool" "https://github.com/RsaCtfTool/RsaCtfTool"
+
+    $c = "$base\2-Password-Cracking"
     Add-Wsl $c "Hashcat - Crack Hashes" "" "printf '  1. echo 31d6cfe0d16ae931b73c59d7e0c089c0 > hash.txt\n  2. hashcat -m 0 hash.txt /usr/share/wordlists/rockyou.txt\n       -m sets the hash type: 0=MD5  100=SHA1  1000=NTLM  1800=sha512crypt   (-a 3 = brute-force mode)\n  3. hashcat -m 0 hash.txt --show\n       re-shows a hash already cracked, does not re-crack it\n  4. rm hash.txt\n       cleanup once done; the cracked password stays cached in ~/.hashcat/hashcat.potfile,\n       delete that file too if you want --show to really forget it\n\n'; hashcat --version"
     Add-Wsl $c "John - Crack Passwords" "" "printf '  1. echo 31d6cfe0d16ae931b73c59d7e0c089c0 > hash.txt\n  2. john --format=raw-md5 --wordlist=/usr/share/wordlists/rockyou.txt hash.txt\n       omit --format and John auto-detects the hash type (slower); --list=formats shows all names\n  3. john --show hash.txt\n       re-shows a hash already cracked, does not re-crack it\n  4. rm hash.txt\n       cleanup once done; the cracked password stays cached in ~/.john/john.pot,\n       delete that file too if you want --show to really forget it\n\n'; john --version 2>&1 | head -n 1"
     Add-Wsl $c "Wordlists - rockyou and SecLists" "ls /usr/share/wordlists" "ls /usr/share/wordlists | head -n 20"
+
+    $c = "$base\3-RSA-and-Math"
+    Add-Dossier $c "RsaCtfTool - Break RSA" "$Tools\RsaCtfTool" "https://github.com/RsaCtfTool/RsaCtfTool"
     if ($InstallSage) { Add-Wsl $c "SageMath - Math for Crypto" "sage then factor(N)" "sage" }
 
+    # 07 - App Script
     $c = "07-App-Script"
     Add-Url $c "GTFOBins - Binary Exploits" "https://gtfobins.github.io/"
     Add-Dossier $c "PEASS - Privilege Escalation" "$Tools\PEASS-ng" "https://github.com/peass-ng/PEASS-ng"
     Add-Wsl $c "Kali - Linux Terminal" "sudo -l then find / -perm -4000 2>/dev/null" ""
 
-    $c = "08-Forensic${sep}Forensique"
+    # 08 - Forensic (sorted by evidence type)
+    $base = "08-Forensic${sep}Forensique"
+    $c = "$base\1-Files-and-Carving"
     Add-Wsl $c "Strings - Extract Text" "strings -n 8 file" "strings --version | head -n 1"
     Add-Wsl $c "Binwalk - Embedded Files" "binwalk -e file" "binwalk --help | head -n 3"
     Add-Wsl $c "Foremost - File Carving" "foremost -i file -o out" "foremost -V"
     Add-App $c "HxD - Hex Editor" "HxD*" "HxD*.exe" "https://mh-nexus.de/en/hxd/" ""
+
+    $c = "$base\2-Disk-and-RAM"
     Add-App $c "Autopsy - Disk Analysis" "Autopsy*" "autopsy64.exe" "https://www.autopsy.com/download/" ""
     Add-Dossier $c "Volatility - RAM Analysis" "$Tools\volatility3" "https://github.com/volatilityfoundation/volatility3"
 
-    $c = "09-Cracking${sep}Retro-ingenierie"
-    Add-Wsl $c "Strace - Syscall Tracing" "strace ./binary" "strace -V | head -n 1"
-    Add-Wsl $c "Ltrace - Library Calls" "ltrace ./binary" "ltrace -V | head -n 1"
+    $c = "$base\3-Audio-and-Bluetooth"
+    Add-Wsl $c "FFmpeg - Convert Raw Audio" "ffmpeg -f sbc -i flag.sbc flag.wav" "ffmpeg -version | head -n 1"
+    Add-Wsl $c "Tshark - Extract Bluetooth Stream" "tshark -r capture.cfa --disable-protocol sbc -Y bta2dp -T fields -e data" "tshark --version | head -n 1"
+
+    # 09 - Cracking / Reverse Engineering (sorted by platform + Game Hacking)
+    $base = "09-Cracking${sep}Retro-ingenierie"
+    $c = "$base\1-Decompilers-All-OS"
     Add-App $c "Ghidra - Decompile Code" "*Ghidra*" "ghidraRun.bat" "https://github.com/NationalSecurityAgency/ghidra/releases/latest" "Unzip it, then run ghidraRun.bat (needs Java 21)."
     Add-App $c "Cutter - Free Decompiler" "*Cutter*" "cutter.exe" "https://github.com/rizinorg/cutter/releases/latest" ""
-    Add-App $c "x64dbg - Windows Debugger" "*x64dbg*" "x96dbg.exe" "https://github.com/x64dbg/x64dbg/releases/latest" ""
     Add-Wsl $c "Radare2 - Reverse CLI" "r2 -A ./binary then afl" "r2 -v | head -n 1"
     Add-App $c "IDA - Disassemble Code" "IDA Free*" "ida.exe" "https://hex-rays.com/ida-free" "Free Hex-Rays account required: download and install it yourself."
 
+    $c = "$base\2-Linux-Binaries"
+    Add-Wsl $c "Strace - Syscall Tracing" "strace ./binary" "strace -V | head -n 1"
+    Add-Wsl $c "Ltrace - Library Calls" "ltrace ./binary" "ltrace -V | head -n 1"
+
+    $c = "$base\3-Windows-Binaries"
+    Add-App $c "x64dbg - Windows Debugger" "*x64dbg*" "x96dbg.exe" "https://github.com/x64dbg/x64dbg/releases/latest" ""
+
+    $c = "$base\4-Game-Hacking"
+    Add-App $c "GDRE Tools - Godot Decompiler" "*gdre*" "gdre_tools.exe" "https://github.com/GDRETools/gdsdecomp/releases/latest" "Extract textures and .gd scripts from Godot games."
+    Add-App $c "dnSpyEx - Unity and .NET Decompiler" "*dnSpy*" "dnSpy.exe" "https://github.com/dnSpyEx/dnSpy/releases/latest" "Decompile and edit Unity / C# assemblies."
+    Add-Url $c "Cheat Engine - Memory Scanner" "https://www.cheatengine.org/"
+
+    # 10 - App System
     $c = "10-App-System${sep}App-Systeme"
     Add-Wsl $c "GDB + pwndbg - Linux Debugger" "gdb ./binary then run" "gdb --version | head -n 1"
     Add-Wsl $c "Pwntools - Exploit Crafting (Kali)" "pwn checksec ./binary" "pwn version"
-    Add-Cmd $c "Pwntools - Exploit Crafting (Windows)" "pwn checksec ./binary" "pwn version"
 
+    # 11 - Realistic
     $c = "11-Realistic${sep}Realiste"
     Add-Wsl $c "Metasploit - Exploit Framework" "search CVE-2017-0144" "msfconsole"
     Add-Wsl $c "Searchsploit - Exploit Search" "searchsploit apache 2.4" "searchsploit -h | head -n 5"
     Add-Cmd $c "Nmap - Port Scan" "nmap -sV -p- target" "nmap --version"
     Add-App $c "Burp - HTTP Proxy" "*Burp*" "BurpSuiteCommunity.exe" "https://portswigger.net/burp/communitydownload" ""
 
+    # 12 - Other (Mobile)
     $c = "12-Other${sep}Autres"
     Add-Wsl $c "Android - Reverse an APK (start here)" "" "echo 'Drop your .apk or .xapk into this Workspace folder first, then run this.'; echo 'It will unzip it if needed, run aapt + jadx + apktool in the right order,'; echo 'and tell you exactly where to look and in what order. Just answer the prompt below.'; echo; bash '$ToolsWsl/android_recon.sh'"
+
+    # 13 - Hardware
+    $c = "13-Hardware${sep}Electronique"
+    if ($InstallHardware) {
+        Add-App $c "Arduino IDE - Microcontrollers" "*Arduino*" "Arduino IDE.exe" "https://www.arduino.cc/en/software" ""
+    }
+    Add-Url $c "nRF Connect - Bluetooth BLE" "https://www.nordicsemi.com/Products/Development-tools/nRF-Connect-for-Desktop"
+    Add-Cmd $c "Python BLE and Serial" "python -c 'import serial, bleak, plotly'" "python --version"
+    Add-Wsl $c "AVR-Objdump - Arduino Firmware" "avr-objdump -d firmware.elf" "avr-objdump --version | head -n 1"
 
     Write-Host "Shortcuts in: $Racine" -ForegroundColor Green
     if ($manquants) { Write-Host "Missing (a .txt with the download link was created instead): $(($manquants | Select-Object -Unique) -join ', ')" -ForegroundColor Yellow }

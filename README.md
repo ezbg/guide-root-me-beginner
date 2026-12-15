@@ -23,6 +23,17 @@ Les catégories sont triées de la plus accessible à la plus avancée. Au sein 
    (un clic droit puis "Exécuter avec PowerShell" fonctionne aussi, le script se relance tout seul en administrateur.)
 3. Si le script demande de redémarrer (installation de WSL), redémarre le PC puis relance le script.
 
+**Options lourdes ou spécialisées** (désactivées par défaut, plus besoin de modifier le fichier) :
+
+```powershell
+.\install_tools.ps1 -Sage       # SageMath dans Kali (~2 Go, crypto avancée)
+.\install_tools.ps1 -AI         # PyTorch CPU + Transformers (~1,5 Go, challenges IA)
+.\install_tools.ps1 -Hardware   # Arduino IDE (ESP32, Arduino, I2C)
+.\install_tools.ps1 -All        # les trois
+```
+
+Les options sont conservées quand le script se relance en administrateur. Un journal complet est écrit dans `%USERPROFILE%\RootMe-Tools\install.log`, pratique pour comprendre un échec.
+
 **Le script est rejouable à volonté** : il détecte ce qui est déjà installé et ne refait que ce qui manque.
 
 **Ce qu'il met en place :**

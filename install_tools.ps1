@@ -8,12 +8,26 @@
 #
 #  You can run it as many times as you want: everything that is
 #  already installed is detected and skipped.
+#
+#  Optional heavy/specialized extras (no need to edit the file):
+#    .\install_tools.ps1 -Sage        # SageMath in Kali (~2 GB, advanced crypto)
+#    .\install_tools.ps1 -AI          # PyTorch CPU + Transformers (~1.5 GB)
+#    .\install_tools.ps1 -Hardware    # Arduino IDE (ESP32 / Arduino / I2C)
+#    .\install_tools.ps1 -All         # all three
+#  A full log is written to %USERPROFILE%\RootMe-Tools\install.log
 # ==========================================================
+[CmdletBinding()]
+param(
+    [switch]$Sage,
+    [switch]$AI,
+    [switch]$Hardware,
+    [switch]$All
+)
 
-# Options: change to $true if you want them (heavy or specialized)
-$InstallSage     = $false   # SageMath in Kali (~2 GB, advanced crypto)
-$InstallAI       = $false   # PyTorch CPU + Transformers (~1.5 GB, AI/Vision challenges)
-$InstallHardware = $false   # Arduino IDE (ESP32 / Arduino / I2C challenges)
+# Options (the switches above; you can still force them to $true here)
+$InstallSage     = $Sage.IsPresent -or $All.IsPresent       # SageMath in Kali (~2 GB, advanced crypto)
+$InstallAI       = $AI.IsPresent -or $All.IsPresent         # PyTorch CPU + Transformers (~1.5 GB, AI/Vision challenges)
+$InstallHardware = $Hardware.IsPresent -or $All.IsPresent   # Arduino IDE (ESP32 / Arduino / I2C challenges)
 
 # Repair a broken PATH (system folders missing) for this session
 foreach ($p in "$env:windir", "$env:windir\System32", "$env:windir\System32\Wbem", "$env:windir\System32\WindowsPowerShell\v1.0") {
@@ -23,7 +37,9 @@ foreach ($p in "$env:windir", "$env:windir\System32", "$env:windir\System32\Wbem
 # Relaunch as administrator if needed (WSL / VirtualBox / MSI installs)
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) {
-    Start-Process "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -NoExit -File `"$PSCommandPath`""
+    # Forward the switches to the elevated instance, otherwise -Sage/-AI/... would be lost
+    $fwd = ($PSBoundParameters.Keys | Where-Object { $PSBoundParameters[$_] -is [switch] -and $PSBoundParameters[$_].IsPresent } | ForEach-Object { "-$_" }) -join ' '
+    Start-Process "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -NoExit -File `"$PSCommandPath`" $fwd"
     exit
 }
 
@@ -35,6 +51,7 @@ try {
     $Work    = "$Dossier\Workspace"        # drop challenge files here
     $Racine  = "$Dossier\Categories"       # category folders with shortcuts
     New-Item -ItemType Directory -Force -Path $Dossier, $Tools, $Work | Out-Null
+    try { Start-Transcript -Path "$Dossier\install.log" -Append | Out-Null } catch {}
     # Categories only holds shortcuts/links/.txt notes, never your tools or challenge files,
     # so it is safe to wipe and rebuild it fresh every run - this is what prevents old
     # shortcuts (from a previous version of this script) from piling up next to new ones.
@@ -1413,6 +1430,7 @@ catch {
     Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red
 }
 finally {
+    try { Stop-Transcript | Out-Null } catch {}
     Write-Host ""
     Read-Host "Press Enter to close"
 }

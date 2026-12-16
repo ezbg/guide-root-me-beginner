@@ -36,11 +36,14 @@ Les options sont conservées quand le script se relance en administrateur. Un jo
 
 **Le script est rejouable à volonté** : il détecte ce qui est déjà installé et ne refait que ce qui manque.
 
+> 📄 Vois aussi [`CHEATSHEET.md`](./CHEATSHEET.md) : un mémo par catégorie bâti sur des writeups de CTF étudiants récents (Shutlock 2026, HackDay 2026), et le dossier [`templates/`](./templates) avec trois scripts prêts à adapter (service `nc` chronométré, carving de fichiers collés, brute force d'un hash court). Ils sont copiés dans `RootMe-Tools\Workspace\templates` à l'installation.
+
 **Ce qu'il met en place :**
 *   Programmes Windows via `winget` : Git, Python 3, Java, VS Code, 7-Zip, Audacity, ExifTool, Wireshark, Nmap, Burp Suite CE, x64dbg, VirtualBox.
 *   HxD n'est pas installé automatiquement (le serveur de téléchargement est instable) : le script crée un fichier `.txt` avec le lien dans les dossiers Stéganographie et Forensic, et le raccourci apparaît dès que tu l'as installé à la main puis relancé le script.
 *   Téléchargements GitHub : Ghidra, Cutter, Autopsy, Stegsolve, CyberChef (version hors ligne), PayloadsAllTheThings, RsaCtfTool, PEASS-ng, Volatility 3, BeEF.
-*   Kali Linux sous WSL 2 avec tous les outils Linux (steghide, binwalk, gobuster, ffuf, john, hashcat, gdb avec pwndbg, radare2, sqlmap, Metasploit, wordlists dont `rockyou.txt`, SecLists, pwntools...).
+*   Kali Linux sous WSL 2 avec tous les outils Linux (steghide, binwalk, gobuster, feroxbuster, ffuf, nuclei, nikto, whatweb, john, hashcat, name-that-hash, hashid, gdb avec pwndbg, radare2, ropper, sqlmap, sleuthkit, impacket, Metasploit, wordlists dont `rockyou.txt`, SecLists, pwntools...).
+*   Outils vus dans les CTF récents, ajoutés aux dossiers correspondants : `sippts` (VoIP/SIP), `mosquitto-clients` (MQTT), `fcrackzip` et `pdfcrack` (archives protégées), `impacket-secretsdump` (ruches Windows).
 *   Bibliothèques Python : requests, pwntools, beautifulsoup4, scapy, sqlmap, pycryptodome, sympy, pillow.
 *   Un dossier `RootMe-Tools\Categories` avec un sous-dossier par catégorie et des raccourcis prêts à l'emploi, plus un dossier `Workspace` où déposer les fichiers des épreuves.
 
@@ -172,6 +175,15 @@ La majorité des outils de hacking sont pensés pour Linux. Sous Windows, tu as 
     *   **[Pwntools](https://github.com/Gallopsled/pwntools) (Python) :** indispensable pour crafter le payload avec précision et interagir avec le binaire. À utiliser dans WSL plutôt que sous Windows.
 *   **Concepts à maîtriser :** buffer overflow (BoF), ROP (Return Oriented Programming), format string, contournement des protections mémoire (ASLR, NX bit, canary).
 
+## 🤖 Bonus — IA (catégorie récente des CTF français) 🟡 à 🔴
+*Apparue dans Shutlock 2026 et d'autres CTF étudiants : on attaque un modèle ou un service d'IA, pas une catégorie Root-Me mais de plus en plus fréquente.*
+
+*   **Outils / bibliothèques :** `torch`, `transformers` (option `-AI` du script), plus `numpy`, `scikit-learn` et `pillow` installés par défaut.
+*   **Concepts à maîtriser :**
+    *   **Modèle fourni** (`.pkl`, `.pt`) : le charger et s'en servir comme prévu — un classifieur appliqué tuile par tuile sur une image peut décoder un message binaire caché.
+    *   **Injection de prompt** : contourner la consigne d'un chatbot ou d'un système RAG avec une entrée qui redéfinit son contexte.
+*   **Writeups :** [Virtuose](https://ctf.thaysan.com/ctf-and-writeups/2026-or-shutlock/ia/virtuose), [L'IArchiviste](https://ctf.thaysan.com/ctf-and-writeups/2026-or-shutlock/ia/liarchiviste).
+
 ## 🌍 11. Réaliste (62 épreuves) 💀
 *Le boss final. Tu es confronté à des architectures complètes et des scénarios réels.*
 
@@ -191,6 +203,7 @@ La majorité des outils de hacking sont pensés pour Linux. Sous Windows, tu as 
 
 *   **[awesome-ctf](https://github.com/apsdehal/awesome-ctf) :** liste de référence par catégorie, avec outils, writeups et plateformes d'entraînement.
 *   **[ctf-katana](https://github.com/JohnHammond/ctf-katana) :** aide-mémoire de commandes par catégorie, pratique pendant une épreuve.
+*   **[ctf.thaysan.com](https://ctf.thaysan.com/) :** writeups de CTF étudiants français récents (CyberNight, Shutlock, HackDay), classés par année et catégorie. La source du [`CHEATSHEET.md`](./CHEATSHEET.md).
 *   **[zardus/ctf-tools](https://github.com/zardus/ctf-tools) :** installeur d'outils pour Linux (à utiliser dans WSL ou une VM, pas sous Windows directement). Assez ancien, certains outils peuvent échouer.
 
 Vérifie toujours la date des derniers commits d'un dépôt avant de t'y fier.

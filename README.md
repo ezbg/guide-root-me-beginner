@@ -4,6 +4,8 @@ Guide de survie pour [Root-Me](https://www.root-me.org/), pensé pour les début
 
 Les catégories sont triées de la plus accessible à la plus avancée. Au sein de chaque catégorie, les outils sont ordonnés du plus basique au plus complexe.
 
+> 🏁 **Débutant complet et un concours en vue ?** Commence par le [**Guide débutant**](./GUIDE-DEBUTANT.md) : un parcours guidé, étape par étape, pour marquer un maximum de points tout seul (sans IA, interdite pendant les concours). Ce README-ci est le catalogue des outils ; le guide, c'est la méthode.
+
 **Légende des difficultés :**
 *   🟢 **Accessible** (idéal pour débuter)
 *   🟡 **Intermédiaire** (demande quelques bases)

@@ -56,6 +56,11 @@ try {
     if (Test-Path $tplSrc) {
         Copy-Item $tplSrc (Join-Path $Work 'templates') -Recurse -Force -ErrorAction SilentlyContinue
     }
+    # Guide debutant + memo + README, copies dans Workspace pour lecture hors-ligne
+    foreach ($md in 'GUIDE-DEBUTANT.md', 'CHEATSHEET.md', 'README.md') {
+        $src = Join-Path $PSScriptRoot $md
+        if (Test-Path $src) { Copy-Item $src (Join-Path $Work $md) -Force -ErrorAction SilentlyContinue }
+    }
     try { Start-Transcript -Path "$Dossier\install.log" -Append | Out-Null } catch {}
     # Categories only holds shortcuts/links/.txt notes, never your tools or challenge files,
     # so it is safe to wipe and rebuild it fresh every run - this is what prevents old
@@ -1270,6 +1275,8 @@ Write-Host ""
     Add-Dossier $c "1-Workspace - Challenge Files" $Work ""
     Add-Wsl $c "2-Kali - Linux Terminal" "ls then cd to your files" ""
     Add-VSCode $c
+    $guide = Join-Path $PSScriptRoot 'GUIDE-DEBUTANT.md'
+    if (Test-Path $guide) { New-Lnk (Join-Path (Get-Cat $c) "0-GUIDE Debutant - Lire en premier.lnk") $guide "" }
     $tplDir = Join-Path $Work 'templates'
     if (Test-Path $tplDir) { Add-Dossier $c "3-Script Templates (nc, carving, hash)" $tplDir "" }
     $cheat = Join-Path $PSScriptRoot 'CHEATSHEET.md'

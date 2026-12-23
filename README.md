@@ -23,12 +23,16 @@ Les catégories sont triées de la plus accessible à la plus avancée. Au sein 
    (un clic droit puis "Exécuter avec PowerShell" fonctionne aussi, le script se relance tout seul en administrateur.)
 3. Si le script demande de redémarrer (installation de WSL), redémarre le PC puis relance le script.
 
-**Le script est rejouable à volonté** : il détecte ce qui est déjà installé et ne refait que ce qui manque.
+**Le script est rejouable à volonté** : il détecte ce qui est déjà installé et ne refait que ce qui manque. Un téléchargement ou une extraction coupés en route sont refaits au passage suivant.
+
+> ⚠️ Le dossier `Categories` est **effacé et reconstruit à chaque lancement** : il ne contient que des raccourcis. Range tes fichiers dans `Workspace`, jamais dedans.
+
+**Vérification des téléchargements :** tout passe en HTTPS. Pour les versions publiées sur GitHub (Ghidra, Cutter, GDRE Tools, dnSpyEx, CyberChef, Autopsy), le script compare le SHA-256 du fichier avec celui que GitHub annonce, et le signale quand il n'y en a pas. Rien n'est publié pour Stegsolve ni pour les archives de dépôts (PayloadsAllTheThings, BeEF...) : elles ne sont pas vérifiées.
 
 **Ce qu'il met en place :**
 *   Programmes Windows via `winget` : Git, Python 3, Java, VS Code, 7-Zip, Audacity, ExifTool, Wireshark, Nmap, Burp Suite CE, x64dbg, VirtualBox.
 *   HxD n'est pas installé automatiquement (le serveur de téléchargement est instable) : le script crée un fichier `.txt` avec le lien dans les dossiers Stéganographie et Forensic, et le raccourci apparaît dès que tu l'as installé à la main puis relancé le script.
-*   Téléchargements GitHub : Ghidra, Cutter, Autopsy, Stegsolve, CyberChef (version hors ligne), PayloadsAllTheThings, RsaCtfTool, PEASS-ng, Volatility 3, BeEF.
+*   Téléchargements GitHub : Ghidra, Cutter, GDRE Tools (jeux Godot), dnSpyEx (.NET et Unity), Autopsy, Stegsolve, CyberChef (version hors ligne), PayloadsAllTheThings, RsaCtfTool, PEASS-ng, Volatility 3, BeEF.
 *   Kali Linux sous WSL 2 avec tous les outils Linux (steghide, binwalk, gobuster, ffuf, john, hashcat, gdb avec pwndbg, radare2, sqlmap, Metasploit, wordlists dont `rockyou.txt`, SecLists, pwntools...).
 *   Bibliothèques Python : requests, pwntools, beautifulsoup4, scapy, sqlmap, pycryptodome, sympy, pillow.
 *   Un dossier `RootMe-Tools\Categories` avec un sous-dossier par catégorie et des raccourcis prêts à l'emploi, plus un dossier `Workspace` où déposer les fichiers des épreuves.
@@ -37,7 +41,7 @@ Les catégories sont triées de la plus accessible à la plus avancée. Au sein 
 
 > ⚠️ **Smart App Control** (Windows 11) bloque les installeurs non signés comme ExifTool ou x64dbg, et il n'existe aucune exclusion possible. Le script te prévient s'il est actif. Pour continuer, désactive-le dans Sécurité Windows (Contrôle des applications et du navigateur, paramètres de Smart App Control), relance le script, puis réactive-le si ta version de Windows le permet.
 
-> ⚠️ Le dossier `Tools` est exclu de Windows Defender, car des outils comme PEASS-ng ou BeEF sont détectés comme malveillants. Le dossier `Workspace` n'est volontairement **pas** exclu : n'ouvre jamais un fichier d'épreuve douteux directement sur ta machine si tu n'es pas sûr de toi, utilise plutôt WSL ou une VM.
+> ⚠️ Le dossier `Tools` est exclu de Windows Defender, car des outils comme PEASS-ng ou BeEF sont détectés comme malveillants. Le dossier `Workspace` n'est volontairement **pas** exclu : n'ouvre jamais un fichier d'épreuve douteux directement sur ta machine si tu n'es pas sûr de toi, utilise plutôt WSL ou une VM. Pour retirer l'exclusion : `Remove-MpPreference -ExclusionPath "$env:USERPROFILE\RootMe-Tools\Tools"` dans un PowerShell administrateur.
 
 ---
 
@@ -78,7 +82,7 @@ La majorité des outils de hacking sont pensés pour Linux. Sous Windows, tu as 
 *   **Outils :**
     *   **Console de développement (F12) :** l'outil principal. Inspecteur d'éléments pour modifier le HTML, console JS, onglet Network.
     *   **[BeEF](https://beefproject.com/) :** framework d'exploitation de navigateurs, pour tester les XSS.
-    *   **[XSS Hunter](https://xsshunter.com/) :** pour les XSS aveugles (Blind XSS). Vérifie que le service est toujours en ligne, sinon utilise une alternative auto-hébergée.
+    *   **[Webhook.site](https://webhook.site/) :** te donne une URL qui affiche les requêtes reçues, pour récupérer un cookie ou confirmer une XSS aveugle (Blind XSS). XSS Hunter, souvent cité, est annoncé comme abandonné depuis février 2023.
 *   **Concepts à maîtriser :** failles XSS (Reflected, Stored, DOM), CSRF (Cross-Site Request Forgery), contournement des CSP (Content Security Policy), requêtes CORS.
 
 ## ⚙️ 3. Programmation (29 épreuves) 🟡
@@ -129,7 +133,7 @@ La majorité des outils de hacking sont pensés pour Linux. Sous Windows, tu as 
     *   **Terminal Linux (Bash) :** maîtrise `find`, `grep`, `sudo -l`, `cat /etc/passwd`.
     *   **[PEASS-ng (LinPEAS / WinPEAS)](https://github.com/peass-ng/PEASS-ng) :** scripts automatisés qui listent les failles de configuration d'une machine.
 *   **Concepts à maîtriser :** droits SUID/SGID, variables d'environnement, tâches planifiées (cron), PATH hijacking.
-*   **Ressource vitale :** [GTFOBins](https://gtfobins.github.io/) (pour exploiter des binaires système mal configurés).
+*   **Ressource vitale :** [GTFOBins](https://gtfobins.org/) (pour exploiter des binaires système mal configurés).
 
 ## 🕵️ 8. Forensic (48 épreuves) 🔴
 *Investigation numérique : analyser des traces mémoire, des disques durs ou des fichiers corrompus.*
@@ -147,8 +151,8 @@ La majorité des outils de hacking sont pensés pour Linux. Sous Windows, tu as 
 
 *   **Outils :**
     *   **`strace` / `ltrace` :** sous Linux, observent les appels système et les fonctions appelées par un programme en temps réel.
-    *   **[Ghidra](https://ghidra-sre.org/) :** décompilateur de la NSA (transforme l'assembleur en pseudo-code C lisible).
-    *   **[Cutter](https://cutter.re/) / [Radare2](https://rada.re/) :** alternative gratuite et open source à IDA, Cutter étant l'interface graphique de Radare2.
+    *   **[Ghidra](https://github.com/NationalSecurityAgency/ghidra) :** décompilateur de la NSA (transforme l'assembleur en pseudo-code C lisible).
+    *   **[Cutter](https://cutter.re/) / [Radare2](https://rada.re/) :** alternatives gratuites et open source à IDA. Cutter est une interface graphique basée sur Rizin (un fork de Radare2), Radare2 s'utilise en ligne de commande.
     *   **[x64dbg](https://x64dbg.com/) :** débogueur Windows de référence.
     *   **[IDA Free](https://hex-rays.com/ida-free/) :** standard de l'industrie pour le désassemblage interactif (compte Hex-Rays gratuit requis).
 *   **Concepts à maîtriser :** langage assembleur (x86/x64), registres CPU, sauts conditionnels (JMP, JE, JNE), patching de binaires.

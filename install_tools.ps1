@@ -8,12 +8,26 @@
 #
 #  You can run it as many times as you want: everything that is
 #  already installed is detected and skipped.
+#
+#  Optional heavy/specialized extras (no need to edit the file):
+#    .\install_tools.ps1 -Sage        # SageMath in Kali (~2 GB, advanced crypto)
+#    .\install_tools.ps1 -AI          # PyTorch CPU + Transformers (~1.5 GB)
+#    .\install_tools.ps1 -Hardware    # Arduino IDE (ESP32 / Arduino / I2C)
+#    .\install_tools.ps1 -All         # all three
+#  A full log is written to %USERPROFILE%\RootMe-Tools\install.log
 # ==========================================================
+[CmdletBinding()]
+param(
+    [switch]$Sage,
+    [switch]$AI,
+    [switch]$Hardware,
+    [switch]$All
+)
 
-# Options: change to $true if you want them (heavy or specialized)
-$InstallSage     = $false   # SageMath in Kali (~2 GB, advanced crypto)
-$InstallAI       = $false   # PyTorch CPU + Transformers (~1.5 GB, AI/Vision challenges)
-$InstallHardware = $false   # Arduino IDE (ESP32 / Arduino / I2C challenges)
+# Options (the switches above; you can still force them to $true here)
+$InstallSage     = $Sage.IsPresent -or $All.IsPresent       # SageMath in Kali (~2 GB, advanced crypto)
+$InstallAI       = $AI.IsPresent -or $All.IsPresent         # PyTorch CPU + Transformers (~1.5 GB, AI/Vision challenges)
+$InstallHardware = $Hardware.IsPresent -or $All.IsPresent   # Arduino IDE (ESP32 / Arduino / I2C challenges)
 
 # Repair a broken PATH (system folders missing) for this session
 foreach ($p in "$env:windir", "$env:windir\System32", "$env:windir\System32\Wbem", "$env:windir\System32\WindowsPowerShell\v1.0") {
@@ -23,7 +37,9 @@ foreach ($p in "$env:windir", "$env:windir\System32", "$env:windir\System32\Wbem
 # Relaunch as administrator if needed (WSL / VirtualBox / MSI installs)
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) {
-    Start-Process "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -NoExit -File `"$PSCommandPath`""
+    # Forward the switches to the elevated instance, otherwise -Sage/-AI/... would be lost
+    $fwd = ($PSBoundParameters.Keys | Where-Object { $PSBoundParameters[$_] -is [switch] -and $PSBoundParameters[$_].IsPresent } | ForEach-Object { "-$_" }) -join ' '
+    Start-Process "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs -ArgumentList "-NoProfile -ExecutionPolicy Bypass -NoExit -File `"$PSCommandPath`" $fwd"
     exit
 }
 
@@ -35,6 +51,23 @@ try {
     $Work    = "$Dossier\Workspace"        # drop challenge files here
     $Racine  = "$Dossier\Categories"       # category folders with shortcuts
     New-Item -ItemType Directory -Force -Path $Dossier, $Tools, $Work | Out-Null
+    # Modeles de scripts (remote_solver, carve_appended, hash_bruteforce), livres avec le depot
+    $tplSrc = Join-Path $PSScriptRoot 'templates'
+    if (Test-Path $tplSrc) {
+        # File by file: copying the folder over an existing one nested it (templates\templates) on the second run.
+        # A template already there is kept, you may have edited it.
+        $tplDst = Join-Path $Work 'templates'
+        New-Item -ItemType Directory -Force -Path $tplDst | Out-Null
+        foreach ($f in (Get-ChildItem $tplSrc -File)) {
+            if (-not (Test-Path (Join-Path $tplDst $f.Name))) { Copy-Item $f.FullName $tplDst -ErrorAction SilentlyContinue }
+        }
+    }
+    # Guide debutant + memo + README, copies dans Workspace pour lecture hors-ligne
+    foreach ($md in 'GUIDE-DEBUTANT.md', 'CHEATSHEET.md', 'README.md') {
+        $src = Join-Path $PSScriptRoot $md
+        if (Test-Path $src) { Copy-Item $src (Join-Path $Work $md) -Force -ErrorAction SilentlyContinue }
+    }
+    try { Start-Transcript -Path "$Dossier\install.log" -Append | Out-Null } catch {}
     # Categories only holds shortcuts/links/.txt notes, never your tools or challenge files,
     # so it is safe to wipe and rebuild it fresh every run - this is what prevents old
     # shortcuts (from a previous version of this script) from piling up next to new ones.
@@ -275,7 +308,7 @@ try {
 #!/bin/bash
 export DEBIAN_FRONTEND=noninteractive
 FAIL=0
-PKGS="git curl wget file xxd unzip python3-pip python3-venv build-essential ruby-dev steghide binwalk foremost libimage-exiftool-perl pngcheck poppler-utils sqlite3 upx-ucl gobuster ffuf john hashcat gdb ltrace strace netcat-traditional exploitdb metasploit-framework sqlmap radare2 python3-pwntools python3-scapy wordlists seclists jadx apktool aapt tshark ffmpeg can-utils php-cli binutils-avr__SAGE__"
+PKGS="git curl wget file xxd unzip python3-pip python3-venv build-essential ruby-dev steghide binwalk foremost libimage-exiftool-perl pngcheck poppler-utils sqlite3 upx-ucl gobuster feroxbuster ffuf nuclei nikto whatweb john hashcat name-that-hash hashid gdb ltrace strace ropper netcat-traditional exploitdb metasploit-framework sqlmap radare2 sleuthkit impacket-scripts python3-pwntools python3-scapy wordlists seclists jadx apktool aapt tshark sippts mosquitto-clients pdfcrack fcrackzip ffmpeg can-utils php-cli binutils-avr__SAGE__"
 
 # apt: install only the packages that are missing, one by one so a single failure does not block the rest
 MISSING=""
@@ -340,7 +373,7 @@ exit $FAIL
         $pipPkgs = @(
             "requests","pwntools","beautifulsoup4","scapy","sqlmap",
             "pycryptodome","sympy","gmpy2","z3-solver",
-            "pillow","numpy","python-evtx","pyserial","plotly","bleak"
+            "pillow","numpy","scikit-learn","ecdsa","python-evtx","pyserial","plotly","bleak"
         )
         foreach ($p in $pipPkgs) {
             $already = $installed -contains $p
@@ -1251,6 +1284,7 @@ Write-Host ""
     }
     # Kali terminal: banner with an example, opens in the Workspace folder
     function Add-Wsl($cat, $label, $example, $run) {
+        $example = $example.Replace("'", "'\''")     # goes inside a '...' string below
         $inner = "cd '$WorkWsl'; echo '$label'; "
         if ($example) { $inner += "echo 'Example: $example'; " }
         $inner += "echo; "
@@ -1283,6 +1317,12 @@ Write-Host ""
     Add-Dossier $c "1-Workspace - Challenge Files" $Work ""
     Add-Wsl $c "2-Kali - Linux Terminal" "ls then cd to your files" ""
     Add-VSCode $c
+    $guide = Join-Path $Work 'GUIDE-DEBUTANT.md'
+    if (Test-Path $guide) { New-Lnk (Join-Path (Get-Cat $c) "0-GUIDE Debutant - Lire en premier.lnk") $guide "" }
+    $tplDir = Join-Path $Work 'templates'
+    if (Test-Path $tplDir) { Add-Dossier $c "3-Script Templates (nc, carving, hash)" $tplDir "" }
+    $cheat = Join-Path $Work 'CHEATSHEET.md'
+    if (Test-Path $cheat) { New-Lnk (Join-Path (Get-Cat $c) "4-Cheatsheet - Techniques CTF.lnk") $cheat "" }
     Add-App $c "7-Zip - Archives and DOCX" "7-Zip*" "7zFM.exe" "https://www.7-zip.org/" ""
     Add-App $c "VirtualBox - Virtual Machine" "*VirtualBox*" "VirtualBox.exe" "https://www.virtualbox.org/wiki/Downloads" ""
 
@@ -1330,7 +1370,11 @@ Write-Host ""
     Add-Cmd $c "Nmap - Port Scan" "nmap -sV -p- target" "nmap --version"
     Add-Cmd $c "Scapy - Packet Forging" "sniff(count=5) then packets.summary()" "scapy"
 
-    $c = "$base\3-CAN-Bus"
+    $c = "$base\3-VoIP-and-IoT"
+    Add-Wsl $c "SIPpts - SIP and VoIP Audit" "sippts exten -i HOST / sippts rcrack -i HOST" "sippts --version 2>&1 | head -n 1"
+    Add-Wsl $c "Mosquitto - MQTT Client" "mosquitto_sub -h HOST -t '#' -v" "mosquitto_sub --help 2>&1 | head -n 1"
+
+    $c = "$base\4-CAN-Bus"
     Add-Wsl $c "CAN-Utils - Automotive CAN" "candump vcan0 / cansend vcan0 18EAFFFA#DAFE00" "candump -h 2>&1 | head -n 3"
 
     # 05 - Web Server
@@ -1338,6 +1382,9 @@ Write-Host ""
     Add-App $c "Burp - HTTP Proxy" "*Burp*" "BurpSuiteCommunity.exe" "https://portswigger.net/burp/communitydownload" ""
     Add-Wsl $c "Gobuster - Hidden Directories" "gobuster dir -u URL -w /usr/share/seclists/Discovery/Web-Content/common.txt" "gobuster version"
     Add-Wsl $c "ffuf - Web Fuzzing" "ffuf -u URL/FUZZ -w /usr/share/seclists/Discovery/Web-Content/common.txt" "ffuf -V"
+    Add-Wsl $c "feroxbuster - Recursive Fuzzing" "feroxbuster -u URL -w /usr/share/seclists/Discovery/Web-Content/raft-medium-directories.txt" "feroxbuster --version"
+    Add-Wsl $c "Nuclei - Known-CVE Scanner" "nuclei -u URL" "nuclei -version 2>&1 | head -n 1"
+    Add-Wsl $c "Nikto - Web Server Scan" "nikto -h URL" "nikto -Version 2>&1 | head -n 1"
     Add-Cmd $c "SQLmap - SQL Injection" "sqlmap -u http://target/page?id=1 --dbs" "sqlmap --version"
     Add-Dossier $c "Payloads - Payload Library" "$Tools\PayloadsAllTheThings" "https://github.com/swisskyrepo/PayloadsAllTheThings"
 
@@ -1348,6 +1395,8 @@ Write-Host ""
     Add-Url $c "dCode - Classic Ciphers" "https://www.dcode.fr/"
 
     $c = "$base\2-Password-Cracking"
+    Add-Wsl $c "Name-That-Hash - Identify a Hash" "nth -t 5f4dcc3b5aa765d61d8327deb882cf99" "nth --version 2>&1 | head -n 1"
+    Add-Url $c "hashes.com - Online Lookup" "https://hashes.com/en/decrypt/hash"
     Add-Wsl $c "Hashcat - Crack Hashes" "" "printf '  1. echo 5f4dcc3b5aa765d61d8327deb882cf99 > hash.txt\n  2. hashcat -m 0 hash.txt /usr/share/wordlists/rockyou.txt\n       -m sets the hash type: 0=MD5  100=SHA1  1000=NTLM  1800=sha512crypt   (-a 3 = brute-force mode)\n  3. hashcat -m 0 hash.txt --show\n       re-shows a hash already cracked, does not re-crack it\n  4. rm hash.txt\n       cleanup once done; the cracked password stays cached in ~/.hashcat/hashcat.potfile,\n       delete that file too if you want --show to really forget it\n\n'; hashcat --version"
     Add-Wsl $c "John - Crack Passwords" "" "printf '  1. echo 5f4dcc3b5aa765d61d8327deb882cf99 > hash.txt\n  2. john --format=raw-md5 --wordlist=/usr/share/wordlists/rockyou.txt hash.txt\n       omit --format and John auto-detects the hash type (slower); --list=formats shows all names\n  3. john --show hash.txt\n       re-shows a hash already cracked, does not re-crack it\n  4. rm hash.txt\n       cleanup once done; the cracked password stays cached in ~/.john/john.pot,\n       delete that file too if you want --show to really forget it\n\n'; john --version 2>&1 | head -n 1"
     Add-Wsl $c "Wordlists - rockyou and SecLists" "ls /usr/share/wordlists" "ls /usr/share/wordlists | head -n 20"
@@ -1373,6 +1422,12 @@ Write-Host ""
     $c = "$base\2-Disk-and-RAM"
     Add-App $c "Autopsy - Disk Analysis" "Autopsy*" "autopsy64.exe" "https://www.autopsy.com/download/" ""
     Add-Dossier $c "Volatility - RAM Analysis" "$Tools\volatility3" "https://github.com/volatilityfoundation/volatility3"
+    Add-Wsl $c "Sleuth Kit - Disk Images" "mmls disk.img then fls -r -o OFFSET disk.img" "fls -V 2>&1 | head -n 1"
+    Add-Wsl $c "secretsdump - Dump SAM/NTDS Hashes" "impacket-secretsdump -sam SAM -system SYSTEM LOCAL" "impacket-secretsdump 2>&1 | head -n 1"
+
+    $c = "$base\4-Locked-Archives"
+    Add-Wsl $c "fcrackzip - Crack ZIP Password" "fcrackzip -u -D -p /usr/share/wordlists/rockyou.txt file.zip" "fcrackzip --version 2>&1 | head -n 1"
+    Add-Wsl $c "pdfcrack - Crack PDF Password" "pdfcrack -f file.pdf -w /usr/share/wordlists/rockyou.txt" "pdfcrack 2>&1 | head -n 1"
 
     $c = "$base\3-Audio-and-Bluetooth"
     Add-Wsl $c "FFmpeg - Convert Raw Audio" "ffmpeg -f sbc -i flag.sbc flag.wav" "ffmpeg -version | head -n 1"
@@ -1402,6 +1457,7 @@ Write-Host ""
     $c = "10-App-System${sep}App-Systeme"
     Add-Wsl $c "GDB + pwndbg - Linux Debugger" "gdb ./binary then run" "gdb --version | head -n 1"
     Add-Wsl $c "Pwntools - Exploit Crafting (Kali)" "pwn checksec ./binary" "pwn version"
+    Add-Wsl $c "Ropper - Find ROP Gadgets" "ropper -f ./binary --search 'pop rdi'" "ropper --version 2>&1 | head -n 1"
 
     # 11 - Realistic
     $c = "11-Realistic${sep}Realiste"
@@ -1448,6 +1504,7 @@ catch {
     Write-Host "ERROR: $($_.Exception.Message)" -ForegroundColor Red
 }
 finally {
+    try { Stop-Transcript | Out-Null } catch {}
     Write-Host ""
     Read-Host "Press Enter to close"
 }

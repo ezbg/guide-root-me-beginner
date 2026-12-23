@@ -55,7 +55,8 @@ def main():
         if m := FLAG_RE.search(data):
             log.success(f"FLAG : {m.group().decode()}")
             return
-        if not data:
+        if not data:  # delai depasse : le dernier message (souvent le flag) arrive sans PROMPT
+            data = io.recvrepeat(1)
             break
         io.sendline(solve_one(data))
         rounds += 1

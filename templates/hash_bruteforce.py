@@ -37,7 +37,10 @@ def main():
     algo = a.algo or ALGOS.get(len(target))
     if not algo:
         sys.exit(f"Longueur {len(target)} inconnue : precise --algo")
-    h = lambda s: hashlib.new(algo, s.encode()).hexdigest()
+    # rockyou.txt n'est pas en UTF-8 : lu en latin-1, il faut le reencoder en latin-1 pour hacher les
+    # octets d'origine. En UTF-8, tous les mots accentues donnaient un hash faux.
+    enc = "latin-1" if a.wordlist else "utf-8"
+    h = lambda s: hashlib.new(algo, s.encode(enc)).hexdigest()
 
     if a.wordlist:
         cands = (w.rstrip("\r\n") for w in open(a.wordlist, encoding="latin-1"))

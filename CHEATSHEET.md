@@ -48,7 +48,7 @@ Ce mémo complète le `README.md` (liste complète des outils par catégorie) et
 ## Système / App Script
 
 - **Conteneur ou pod compromis** : regarde les secrets auto-montés. Un token de service account Kubernetes dans `/var/run/secrets/...` permet d'interroger l'API du cluster. 📖 [Say My Name](https://ctf.thaysan.com/ctf-and-writeups/2026-or-shutlock/systeme/say-my-name)
-- Escalade Linux classique : `sudo -l`, binaires SUID (`find / -perm -4000`), [GTFOBins](https://gtfobins.github.io/), `linpeas` (dans PEASS-ng).
+- Escalade Linux classique : `sudo -l`, binaires SUID (`find / -perm -4000`), [GTFOBins](https://gtfobins.org/), `linpeas` (dans PEASS-ng).
 
 ## Programmation
 
@@ -56,7 +56,7 @@ Ce mémo complète le `README.md` (liste complète des outils par catégorie) et
 
 ## IA (catégorie récente)
 
-- **Modèle fourni** (`.pkl`, `.pt`) : charge-le et sers-t'en comme prévu. Un classifieur appliqué tuile par tuile sur une image peut décoder un message binaire. 📖 [Virtuose](https://ctf.thaysan.com/ctf-and-writeups/2026-or-shutlock/ia/virtuose)
+- **Modèle fourni** (`.pkl`, `.pt`) : charge-le et sers-t'en comme prévu. Dans WSL ou une VM seulement : charger un `.pkl` peut exécuter du code. Un classifieur appliqué tuile par tuile sur une image peut décoder un message binaire. 📖 [Virtuose](https://ctf.thaysan.com/ctf-and-writeups/2026-or-shutlock/ia/virtuose)
 - **Chatbot / RAG** : les épreuves tournent autour de l'injection de prompt pour contourner une consigne. Teste des entrées qui redéfinissent le contexte. 📖 [L'IArchiviste](https://ctf.thaysan.com/ctf-and-writeups/2026-or-shutlock/ia/liarchiviste)
 - Outils déjà dans le kit (option `-AI`) : `torch`, `transformers`, plus `numpy`/`scikit-learn`/`pillow` installés par défaut.
 

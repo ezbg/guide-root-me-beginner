@@ -54,7 +54,13 @@ try {
     # Modeles de scripts (remote_solver, carve_appended, hash_bruteforce), livres avec le depot
     $tplSrc = Join-Path $PSScriptRoot 'templates'
     if (Test-Path $tplSrc) {
-        Copy-Item $tplSrc (Join-Path $Work 'templates') -Recurse -Force -ErrorAction SilentlyContinue
+        # File by file: copying the folder over an existing one nested it (templates\templates) on the second run.
+        # A template already there is kept, you may have edited it.
+        $tplDst = Join-Path $Work 'templates'
+        New-Item -ItemType Directory -Force -Path $tplDst | Out-Null
+        foreach ($f in (Get-ChildItem $tplSrc -File)) {
+            if (-not (Test-Path (Join-Path $tplDst $f.Name))) { Copy-Item $f.FullName $tplDst -ErrorAction SilentlyContinue }
+        }
     }
     # Guide debutant + memo + README, copies dans Workspace pour lecture hors-ligne
     foreach ($md in 'GUIDE-DEBUTANT.md', 'CHEATSHEET.md', 'README.md') {
@@ -105,14 +111,47 @@ try {
     $racinesExe = @("$env:LOCALAPPDATA\Microsoft\WinGet\Links", "$env:ProgramFiles", "${env:ProgramFiles(x86)}", "$env:LOCALAPPDATA\Microsoft\WinGet\Packages", "$env:LOCALAPPDATA\Programs", $Dossier)
 
     # ---------- Helpers ----------
+    # True only if the download really finished: an error page or a file cut halfway used to count as a success
     function Get-File($url, $out) {
-        try { Invoke-WebRequest $url -OutFile $out -UseBasicParsing -ErrorAction Stop } catch {}
-        if ((Test-Path $out) -and ((Get-Item $out).Length -gt 1000)) { return $true }
         Remove-Item $out -Force -ErrorAction SilentlyContinue
-        curl.exe -L --ssl-no-revoke -sS -o $out $url 2>$null
-        if ((Test-Path $out) -and ((Get-Item $out).Length -gt 1000)) { return $true }
+        try {
+            Invoke-WebRequest $url -OutFile $out -UseBasicParsing -ErrorAction Stop
+            if ((Test-Path $out) -and ((Get-Item $out).Length -gt 1000)) { return $true }
+        } catch {}
+        Remove-Item $out -Force -ErrorAction SilentlyContinue
+        curl.exe -fL --retry 3 --ssl-no-revoke -sS -o $out $url 2>$null
+        if ($LASTEXITCODE -eq 0 -and (Test-Path $out) -and ((Get-Item $out).Length -gt 1000)) { return $true }
         Remove-Item $out -Force -ErrorAction SilentlyContinue
         return $false
+    }
+    # Compares a release file with the SHA-256 published by the GitHub API (missing on old releases: nothing to compare)
+    function Test-Digest($file, $asset) {
+        if ("$($asset.digest)" -notlike "sha256:*") {
+            Write-Host "            no SHA-256 published for $($asset.name), not verified" -ForegroundColor DarkGray
+            return $true
+        }
+        if ((Get-FileHash $file -Algorithm SHA256).Hash -eq $asset.digest.Substring(7)) { return $true }
+        Write-Host "            WRONG SHA-256 for $($asset.name): file deleted" -ForegroundColor Red
+        Remove-Item $file -Force -ErrorAction SilentlyContinue
+        return $false
+    }
+    # Unzips next to the final folder, then renames: a run stopped halfway never leaves a folder that looks installed
+    function Expand-Zip($zip, $dest, [switch]$SkipTopFolder) {
+        $tmp = "$Tools\_tmp"
+        try {
+            if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force -ErrorAction Stop }
+            $null = Expand-Archive $zip -DestinationPath $tmp -Force -ErrorAction Stop     # it can emit objects, which would make the result always true
+            $from = $tmp
+            if ($SkipTopFolder) { $from = (Get-ChildItem $tmp -Directory | Select-Object -First 1).FullName }
+            if (Test-Path $dest) { Remove-Item $dest -Recurse -Force -ErrorAction Stop }
+            Move-Item $from $dest -ErrorAction Stop
+            return $true
+        } catch {
+            Write-Host "            $($_.Exception.Message)" -ForegroundColor Red
+            return $false
+        } finally {
+            Remove-Item $tmp, $zip -Recurse -Force -ErrorAction SilentlyContinue
+        }
     }
     function Get-Json($url) {
         try { return Invoke-RestMethod $url -UseBasicParsing -ErrorAction Stop } catch {}
@@ -195,13 +234,9 @@ try {
         $rel = Get-Json "https://api.github.com/repos/$Repo/releases/latest"
         $asset = $rel.assets | Where-Object { $_.name -like $Pattern } | Select-Object -First 1
         $zip = "$Tools\$Nom.zip"
-        if ($asset -and (Get-File $asset.browser_download_url $zip)) {
-            try {
-                Expand-Archive $zip -DestinationPath $Dest -Force
-                $script:ok += $Nom
-            } catch { $script:echec += $Nom }
-            Remove-Item $zip -Force -ErrorAction SilentlyContinue
-        } else { $script:echec += $Nom }
+        if ($asset -and (Get-File $asset.browser_download_url $zip) -and (Test-Digest $zip $asset) -and
+            (Expand-Zip $zip $Dest) -and (Find-Marker $Dest $Marker)) { $script:ok += $Nom }
+        else { $script:echec += $Nom }
     }
 
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
@@ -230,6 +265,11 @@ try {
     foreach ($a in $apps) {
         $present = $false
         if ($a.Cmd -and (Get-Command $a.Cmd -ErrorAction SilentlyContinue)) { $present = $true }
+        # Ghidra needs Java 21: an old Java (8, 17...) is not enough
+        if ($a.Nom -eq "Java" -and $present) {
+            $v = "$(& java -version 2>&1 | Select-Object -First 1)"
+            if ($v -notmatch '"(\d+)' -or [int]$Matches[1] -lt 21) { $present = $false }
+        }
         if (-not $present) {
             foreach ($id in $a.Ids) {
                 winget list --id $id --exact --accept-source-agreements *> $null
@@ -240,7 +280,7 @@ try {
         Write-Host "[installing] $($a.Nom)..." -ForegroundColor Cyan
         $done = $false
         foreach ($id in $a.Ids) {
-            winget install --id $id --exact --silent --accept-package-agreements --accept-source-agreements
+            winget install --id $id --exact --source winget --silent --accept-package-agreements --accept-source-agreements
             if ($LASTEXITCODE -eq 0) { $done = $true; break }
         }
         if ($done) { $ok += $a.Nom } else { $echec += $a.Nom }
@@ -274,6 +314,7 @@ PKGS="git curl wget file xxd unzip python3-pip python3-venv build-essential ruby
 MISSING=""
 for p in $PKGS; do dpkg -s "$p" >/dev/null 2>&1 || MISSING="$MISSING $p"; done
 if [ -n "$MISSING" ]; then
+  dpkg --configure -a   # finishes an install that was interrupted
   apt-get update -y
   for p in $MISSING; do
     apt-get install -y "$p" || { echo "[failed] $p"; FAIL=1; }
@@ -287,14 +328,15 @@ if command -v zsteg >/dev/null 2>&1; then echo "[already installed] zsteg"; else
 
 # rockyou.txt (shipped compressed in the wordlists package)
 if [ -f /usr/share/wordlists/rockyou.txt.gz ] && [ ! -f /usr/share/wordlists/rockyou.txt ]; then
-  gunzip -k /usr/share/wordlists/rockyou.txt.gz
+  gunzip -c /usr/share/wordlists/rockyou.txt.gz > /usr/share/wordlists/rockyou.tmp && mv /usr/share/wordlists/rockyou.tmp /usr/share/wordlists/rockyou.txt
 fi
 
 # pwndbg (GDB plugin), loaded for every user through /etc/gdb/gdbinit
 if [ ! -f /opt/pwndbg/gdbinit.py ]; then
   rm -rf /opt/pwndbg
   if git clone --depth 1 https://github.com/pwndbg/pwndbg /opt/pwndbg; then
-    (cd /opt/pwndbg && ./setup.sh) || { echo "[failed] pwndbg setup"; FAIL=1; }
+    # removed on failure: otherwise the next run would find gdbinit.py and never retry
+    (cd /opt/pwndbg && ./setup.sh) || { echo "[failed] pwndbg setup"; rm -rf /opt/pwndbg; FAIL=1; }
   else
     echo "[failed] pwndbg clone"; FAIL=1
   fi
@@ -331,7 +373,7 @@ exit $FAIL
         $pipPkgs = @(
             "requests","pwntools","beautifulsoup4","scapy","sqlmap",
             "pycryptodome","sympy","gmpy2","z3-solver",
-            "pillow","numpy","python-evtx","pyserial","plotly","bleak"
+            "pillow","numpy","scikit-learn","ecdsa","python-evtx","pyserial","plotly","bleak"
         )
         foreach ($p in $pipPkgs) {
             $already = $installed -contains $p
@@ -380,13 +422,9 @@ exit $FAIL
         }
         Write-Host "[downloading] $($r.Key)..." -ForegroundColor Cyan
         $zip = "$Tools\$($r.Key).zip"
-        if (Get-File "https://github.com/$($r.Value)/archive/HEAD.zip" $zip) {
-            $tmp = "$Tools\_tmp_$($r.Key)"
-            Expand-Archive $zip -DestinationPath $tmp -Force
-            Move-Item (Get-ChildItem $tmp | Select-Object -First 1).FullName "$Tools\$($r.Key)"
-            Remove-Item $tmp, $zip -Recurse -Force
-            $ok += $r.Key
-        } else { $echec += $r.Key }
+        if ((Get-File "https://github.com/$($r.Value)/archive/HEAD.zip" $zip) -and
+            (Expand-Zip $zip "$Tools\$($r.Key)" -SkipTopFolder)) { $ok += $r.Key }
+        else { $echec += $r.Key }
     }
 
     # ---------- 5. Stegsolve ----------
@@ -394,8 +432,9 @@ exit $FAIL
         Write-Host "[already installed] Stegsolve" -ForegroundColor Yellow; $deja += "Stegsolve"
     } else {
         Write-Host "[downloading] Stegsolve..." -ForegroundColor Cyan
-        $got = (Get-File "http://www.caesum.com/handbook/Stegsolve.jar" "$Tools\stegsolve.jar") -or `
-               (Get-File "https://github.com/eugenekolo/sec-tools/raw/master/stego/stegsolve/stegsolve/stegsolve.jar" "$Tools\stegsolve.jar")
+        # HTTPS only: the author's site publishes no hash, and a .jar fetched over plain HTTP can be replaced on the way
+        $got = (Get-File "https://github.com/eugenekolo/sec-tools/raw/master/stego/stegsolve/stegsolve/stegsolve.jar" "$Tools\stegsolve.jar") -or `
+               (Get-File "https://www.caesum.com/handbook/Stegsolve.jar" "$Tools\stegsolve.jar")
         if ($got) { $ok += "Stegsolve" } else { $echec += "Stegsolve" }
     }
 
@@ -424,10 +463,11 @@ exit $FAIL
         $good = $false
         $rel = Get-Json "https://api.github.com/repos/sleuthkit/autopsy/releases/latest"
         $asset = $rel.assets | Where-Object { $_.name -like "*.msi" } | Select-Object -First 1
-        if ($asset -and (Get-File $asset.browser_download_url "$Tools\autopsy.msi")) {
-            Start-Process msiexec.exe -ArgumentList "/i `"$Tools\autopsy.msi`" /qn" -Wait
-            Remove-Item "$Tools\autopsy.msi" -Force
-            $good = $true
+        if ($asset -and (Get-File $asset.browser_download_url "$Tools\autopsy.msi") -and (Test-Digest "$Tools\autopsy.msi" $asset)) {
+            $msi = Start-Process msiexec.exe -ArgumentList "/i `"$Tools\autopsy.msi`" /qn" -Wait -PassThru
+            Remove-Item "$Tools\autopsy.msi" -Force -ErrorAction SilentlyContinue
+            $good = $msi.ExitCode -in 0, 3010, 1641     # 3010 / 1641 = installed, restart needed
+            if (-not $good) { Write-Host "            msiexec returned $($msi.ExitCode)" -ForegroundColor Red }
         }
         if ($good) { $ok += "Autopsy" } else { $echec += "Autopsy" }
     }
@@ -808,7 +848,7 @@ while true; do
         done
     fi
     echo
-    read -e -rp "Numero ou nom du fichier (Tab = auto-completer, 'q' = terminal) : " CHOICE
+    read -e -rp "Numero ou nom du fichier (Tab = auto-completer, 'q' = terminal) : " CHOICE || break
     CHOICE="${CHOICE%\"}"
     CHOICE="${CHOICE#\"}"
     CHOICE="${CHOICE%\'}"
@@ -822,7 +862,7 @@ while true; do
     fi
 
     if [[ "$CHOICE" =~ ^[0-9]+$ ]] && [ "$CHOICE" -ge 1 ] && [ "$CHOICE" -le "${#FILES[@]}" ]; then
-        INPUT="${FILES[$((CHOICE-1))]}"
+        INPUT="${FILES[$((10#$CHOICE-1))]}"
     elif [ -f "$CHOICE" ]; then
         INPUT="$CHOICE"
     else
@@ -1237,12 +1277,14 @@ Write-Host ""
     }
     # Windows terminal: banner with an example, opens in the Workspace folder
     function Add-Cmd($cat, $label, $example, $run) {
+        $example = $example.Replace("'", "''")     # goes inside a '...' string below
         $cmd = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; `$env:Path += ';$extraPath'; Set-Location '$Work'; Write-Host '$label' -ForegroundColor Green; Write-Host 'Example: $example'; Write-Host 'Your files go in: $Work'; Write-Host ''"
         if ($run) { $cmd += "; $run" }
         New-Lnk (Join-Path (Get-Cat $cat) "$label.lnk") $psExe "-NoExit -ExecutionPolicy Bypass -Command `"$cmd`""
     }
     # Kali terminal: banner with an example, opens in the Workspace folder
     function Add-Wsl($cat, $label, $example, $run) {
+        $example = $example.Replace("'", "'\''")     # goes inside a '...' string below
         $inner = "cd '$WorkWsl'; echo '$label'; "
         if ($example) { $inner += "echo 'Example: $example'; " }
         $inner += "echo; "
@@ -1275,11 +1317,11 @@ Write-Host ""
     Add-Dossier $c "1-Workspace - Challenge Files" $Work ""
     Add-Wsl $c "2-Kali - Linux Terminal" "ls then cd to your files" ""
     Add-VSCode $c
-    $guide = Join-Path $PSScriptRoot 'GUIDE-DEBUTANT.md'
+    $guide = Join-Path $Work 'GUIDE-DEBUTANT.md'
     if (Test-Path $guide) { New-Lnk (Join-Path (Get-Cat $c) "0-GUIDE Debutant - Lire en premier.lnk") $guide "" }
     $tplDir = Join-Path $Work 'templates'
     if (Test-Path $tplDir) { Add-Dossier $c "3-Script Templates (nc, carving, hash)" $tplDir "" }
-    $cheat = Join-Path $PSScriptRoot 'CHEATSHEET.md'
+    $cheat = Join-Path $Work 'CHEATSHEET.md'
     if (Test-Path $cheat) { New-Lnk (Join-Path (Get-Cat $c) "4-Cheatsheet - Techniques CTF.lnk") $cheat "" }
     Add-App $c "7-Zip - Archives and DOCX" "7-Zip*" "7zFM.exe" "https://www.7-zip.org/" ""
     Add-App $c "VirtualBox - Virtual Machine" "*VirtualBox*" "VirtualBox.exe" "https://www.virtualbox.org/wiki/Downloads" ""
@@ -1302,7 +1344,7 @@ Write-Host ""
 
     # 02 - Web Client
     $c = "02-Web-Client"
-    Add-Url $c "XSS Hunter - Blind XSS" "https://xsshunter.com/"
+    Add-Url $c "Webhook.site - Blind XSS Callback" "https://webhook.site/"
     Add-Dossier $c "BeEF - Browser Exploitation" "$Tools\BeEF" "https://github.com/beefproject/beef"
 
     # 03 - Programming
@@ -1354,9 +1396,9 @@ Write-Host ""
 
     $c = "$base\2-Password-Cracking"
     Add-Wsl $c "Name-That-Hash - Identify a Hash" "nth -t 5f4dcc3b5aa765d61d8327deb882cf99" "nth --version 2>&1 | head -n 1"
-    New-Lnk (Join-Path (Get-Cat $c) "hashes.com - Online Lookup.url") "https://hashes.com/en/decrypt/hash" ""
-    Add-Wsl $c "Hashcat - Crack Hashes" "" "printf '  1. echo 31d6cfe0d16ae931b73c59d7e0c089c0 > hash.txt\n  2. hashcat -m 0 hash.txt /usr/share/wordlists/rockyou.txt\n       -m sets the hash type: 0=MD5  100=SHA1  1000=NTLM  1800=sha512crypt   (-a 3 = brute-force mode)\n  3. hashcat -m 0 hash.txt --show\n       re-shows a hash already cracked, does not re-crack it\n  4. rm hash.txt\n       cleanup once done; the cracked password stays cached in ~/.hashcat/hashcat.potfile,\n       delete that file too if you want --show to really forget it\n\n'; hashcat --version"
-    Add-Wsl $c "John - Crack Passwords" "" "printf '  1. echo 31d6cfe0d16ae931b73c59d7e0c089c0 > hash.txt\n  2. john --format=raw-md5 --wordlist=/usr/share/wordlists/rockyou.txt hash.txt\n       omit --format and John auto-detects the hash type (slower); --list=formats shows all names\n  3. john --show hash.txt\n       re-shows a hash already cracked, does not re-crack it\n  4. rm hash.txt\n       cleanup once done; the cracked password stays cached in ~/.john/john.pot,\n       delete that file too if you want --show to really forget it\n\n'; john --version 2>&1 | head -n 1"
+    Add-Url $c "hashes.com - Online Lookup" "https://hashes.com/en/decrypt/hash"
+    Add-Wsl $c "Hashcat - Crack Hashes" "" "printf '  1. echo 5f4dcc3b5aa765d61d8327deb882cf99 > hash.txt\n  2. hashcat -m 0 hash.txt /usr/share/wordlists/rockyou.txt\n       -m sets the hash type: 0=MD5  100=SHA1  1000=NTLM  1800=sha512crypt   (-a 3 = brute-force mode)\n  3. hashcat -m 0 hash.txt --show\n       re-shows a hash already cracked, does not re-crack it\n  4. rm hash.txt\n       cleanup once done; the cracked password stays cached in ~/.hashcat/hashcat.potfile,\n       delete that file too if you want --show to really forget it\n\n'; hashcat --version"
+    Add-Wsl $c "John - Crack Passwords" "" "printf '  1. echo 5f4dcc3b5aa765d61d8327deb882cf99 > hash.txt\n  2. john --format=raw-md5 --wordlist=/usr/share/wordlists/rockyou.txt hash.txt\n       omit --format and John auto-detects the hash type (slower); --list=formats shows all names\n  3. john --show hash.txt\n       re-shows a hash already cracked, does not re-crack it\n  4. rm hash.txt\n       cleanup once done; the cracked password stays cached in ~/.john/john.pot,\n       delete that file too if you want --show to really forget it\n\n'; john --version 2>&1 | head -n 1"
     Add-Wsl $c "Wordlists - rockyou and SecLists" "ls /usr/share/wordlists" "ls /usr/share/wordlists | head -n 20"
 
     $c = "$base\3-RSA-and-Math"
@@ -1365,7 +1407,7 @@ Write-Host ""
 
     # 07 - App Script
     $c = "07-App-Script"
-    Add-Url $c "GTFOBins - Binary Exploits" "https://gtfobins.github.io/"
+    Add-Url $c "GTFOBins - Binary Exploits" "https://gtfobins.org/"
     Add-Dossier $c "PEASS - Privilege Escalation" "$Tools\PEASS-ng" "https://github.com/peass-ng/PEASS-ng"
     Add-Wsl $c "Kali - Linux Terminal" "sudo -l then find / -perm -4000 2>/dev/null" ""
 
